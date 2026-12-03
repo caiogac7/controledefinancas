@@ -794,6 +794,64 @@ function processInstallments(transaction) {
  * - postClosingRefunds (Reembolsos pós-virada entre closingDay+1 e vencimento)
  * - total_amount, paid_amount, pending_amount, status
  */
+/**
+ * Verifica se um pagamento de fatura ocorrido em conta corrente (BANK) pertence
+ * a uma conta de cartão de crédito específica (evita contaminação cruzada entre bancos).
+ */
+function doesBankPaymentBelongToCreditAccount(payment, creditAcc, itemBankAccountIds = new Set(), dbBanks = []) {
+    if (!payment || !creditAcc) return false;
+    const pAccId = String(payment.accountId || payment.bank_id || '');
+    const pShort = pAccId.replace('bank_pluggy_', '').slice(0, 8);
+    const cardAccId = String(creditAcc.id || '');
+    const cardName = normalizeTextForClassification(creditAcc.name || '');
+    const pDesc = normalizeTextForClassification(payment.desc || payment.description || '');
+    const cardNum = String(creditAcc.number || '');
+
+    // 1. Mesmo item Open Finance (conta corrente e cartão pertencem à mesma conexão/instituição)
+    if (pAccId && itemBankAccountIds.has(pAccId)) return true;
+    if (pShort && Array.from(itemBankAccountIds).some(id => String(id).replace('bank_pluggy_', '').startsWith(pShort))) {
+        return true;
+    }
+
+    // 2. Final do cartão citado na descrição do pagamento
+    if (cardNum.length >= 4 && pDesc.includes(cardNum.slice(-4))) return true;
+
+    const stopWords = new Set([
+        'conta', 'corrente', 'digital', 'cartao', 'credito', 'meupluggy', 'pluggy',
+        'banco', 'bank', 'card', 'visa', 'mastercard', 'elo', 'black', 'platinum',
+        'gold', 'nacional', 'internacional', 'infinite', 'fatura', 'pagamento'
+    ]);
+    const tokensOf = (txt) => normalizeTextForClassification(txt)
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(tok => tok.length >= 3 && !stopWords.has(tok));
+
+    const cardTokens = tokensOf(cardName);
+    if (cardTokens.length > 0 && cardTokens.some(tok => pDesc.includes(tok))) return true;
+
+    // 3. Mesmo pluggyItemId ou mesma instituição via tabela banks
+    const listBanks = Array.isArray(dbBanks) ? dbBanks : [];
+    const matchedCardBank = listBanks.find(b =>
+        String(b.pluggyAccountId || b.pluggy_account_id || '') === cardAccId ||
+        String(b.id || '') === `bank_pluggy_${cardAccId.slice(0, 8)}`
+    );
+    const matchedDebitedBank = listBanks.find(b =>
+        String(b.id || '') === pAccId ||
+        String(b.pluggyAccountId || b.pluggy_account_id || '') === pAccId ||
+        (pShort && String(b.id || '').includes(pShort))
+    );
+    if (matchedCardBank && matchedDebitedBank) {
+        const cItem = String(matchedCardBank.pluggyItemId || matchedCardBank.pluggy_item_id || '');
+        const dItem = String(matchedDebitedBank.pluggyItemId || matchedDebitedBank.pluggy_item_id || '');
+        if (cItem && dItem && cItem === dItem) return true;
+        const debTokens = tokensOf(matchedDebitedBank.name || '');
+        const cBankTokens = tokensOf(matchedCardBank.name || cardName);
+        if (debTokens.some(tok => cBankTokens.includes(tok))) return true;
+    }
+
+    return false;
+}
+
 function calculateHomologatedCardBills(allTransactions, officialBills = [], cardConfig = { closingDay: 2, dueDay: 7 }, nowSp = null) {
     const currentSp = nowSp || parseDateInSaoPaulo(new Date().toISOString());
     const closingDay = Math.max(1, Math.min(31, Number(cardConfig?.closingDay || 2)));
@@ -1699,6 +1757,12 @@ async function handler(req, res) {
             });
         });
 
+        const itemBankAccountIds = new Set(
+            normalizedAccounts
+                .filter(a => a && a.type !== 'CREDIT' && a.id)
+                .flatMap(a => [String(a.id), `bank_pluggy_${String(a.id).slice(0, 8)}`])
+        );
+
         creditAccounts.forEach(cAcc => {
             const cardCfg = accountCycleConfigs.get(String(cAcc.id)) || defaultCreditConfig;
             const accCardTxs = cardStatementTransactions.filter(t => String(t.accountId) === String(cAcc.id));
@@ -1759,8 +1823,12 @@ async function handler(req, res) {
                 }
             });
 
+            const relevantBankPayments = [...bankAccountTransactions, ...storedBankPayments].filter(pay =>
+                doesBankPaymentBelongToCreditAccount(pay, cAcc, itemBankAccountIds, dbBanks)
+            );
+
             const homologatedMap = calculateHomologatedCardBills(
-                [...accCardTxs, ...storedCardTxsForAcc, ...bankAccountTransactions, ...storedBankPayments],
+                [...accCardTxs, ...storedCardTxsForAcc, ...relevantBankPayments],
                 accOfficialBills,
                 cardCfg,
                 nowSp
@@ -2040,6 +2108,7 @@ module.exports.allocateTransactionToCardCycle = allocateTransactionToCardCycle;
 module.exports.fillInstallmentGaps = fillInstallmentGaps;
 module.exports.processInstallments = processInstallments;
 module.exports.calculateHomologatedCardBills = calculateHomologatedCardBills;
+module.exports.doesBankPaymentBelongToCreditAccount = doesBankPaymentBelongToCreditAccount;
 module.exports.fetchAllTransactionsV2 = fetchAllTransactionsV2;
 module.exports.createSupabaseRestClient = createSupabaseRestClient;
 module.exports.createPluggyRestClient = createPluggyRestClient;

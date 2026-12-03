@@ -195,3 +195,66 @@ test('Normalização de categorias, classificação visual e filtros de Pendente
     assert.equal(FinanCore.maskSensitiveLabel('caiogarcia2020@gmail.com', true), 'ca••••@gmail.com');
     assert.equal(FinanCore.maskSensitiveLabel('Salário', true), '•••• ••••');
 });
+
+test('Pagamentos parciais de fatura feitos em conta corrente são abatidos corretamente e isolados por instituição', () => {
+    const mpCreditAcc = { id: 'd7900258-13c6-41db-a696-a4d15fb131f9', name: 'Mercado Pago', number: '6240' };
+    const itauCreditAcc = { id: '627d91a8-a400-4470-adec-b46b4f8c9172', name: 'ITAU VISA PLATINUM', number: '4302' };
+    const mpItemBanks = new Set(['2350304a-9dab-4fe5-8e57-032ce5718ab9', 'bank_pluggy_2350304a']);
+    const dbBanks = [
+        { id: 'bank_pluggy_2350304a', name: 'Conta • Mercado Pago', pluggyItemId: 'item_mp', pluggyAccountId: '2350304a-9dab-4fe5-8e57-032ce5718ab9' },
+        { id: 'bank_pluggy_d7900258', name: 'Cartão • Mercado Pago', pluggyItemId: 'item_mp', pluggyAccountId: 'd7900258-13c6-41db-a696-a4d15fb131f9' },
+        { id: 'bank_pluggy_627d91a8', name: 'Cartão • Itau', pluggyItemId: 'item_itau', pluggyAccountId: '627d91a8-a400-4470-adec-b46b4f8c9172' }
+    ];
+
+    const pay1 = {
+        id: 'pay1',
+        accountId: 'bank_pluggy_2350304a',
+        accountType: 'BANK',
+        isCreditCardTx: false,
+        type: 'expense',
+        desc: 'Pagamento de fatura Cartão de crédito',
+        amount: 1562.01,
+        rawDate: '2026-12-03',
+        purchase_date: '2026-12-03T11:31:51.975Z'
+    };
+    const pay2 = {
+        id: 'pay2',
+        accountId: 'bank_pluggy_2350304a',
+        accountType: 'BANK',
+        isCreditCardTx: false,
+        type: 'expense',
+        desc: 'Pagamento de fatura Cartão de crédito',
+        amount: 833.92,
+        rawDate: '2026-12-03',
+        purchase_date: '2026-12-03T11:54:00.817Z'
+    };
+
+    assert.equal(pluggySync.doesBankPaymentBelongToCreditAccount(pay1, mpCreditAcc, mpItemBanks, dbBanks), true);
+    assert.equal(pluggySync.doesBankPaymentBelongToCreditAccount(pay2, mpCreditAcc, mpItemBanks, dbBanks), true);
+    // Garante que pagamentos da conta Mercado Pago NÃO contaminam o cartão Itaú
+    assert.equal(pluggySync.doesBankPaymentBelongToCreditAccount(pay1, itauCreditAcc, new Set(['bank_pluggy_aaf5d849']), dbBanks), false);
+
+    const cardExpense = {
+        id: 'exp_dec',
+        accountType: 'CREDIT',
+        isCreditCardTx: true,
+        type: 'expense',
+        desc: 'Compras Ciclo Dezembro',
+        amount: 3062.02,
+        rawDate: '2026-11-20',
+        purchase_date: '2026-11-20'
+    };
+
+    const bills = pluggySync.calculateHomologatedCardBills(
+        [cardExpense, pay1, pay2],
+        [],
+        { closingDay: 2, dueDay: 7 },
+        { year: '2026', monthNum: 12, month: '2026-12', day: 3 }
+    );
+
+    const decBill = bills.get('2026-12');
+    assert.equal(decBill.total_amount, 3062.02);
+    assert.equal(decBill.paid_amount, 2395.93);
+    assert.equal(decBill.pending_amount, 666.09);
+    assert.equal(decBill.status, 'OPEN');
+});

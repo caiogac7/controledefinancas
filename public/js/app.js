@@ -4997,7 +4997,11 @@ function openBankModal() {
             const shortCardAcc = cardAccId ? cardAccId.slice(0, 8) : cardBankId.replace('bank_pluggy_', '').replace('card_', '');
 
             // 1. Vínculo direto por IDs (cardId / bankId / accountId)
-            if (pCardId) {
+            // Ignora cardId sintético inválido gerado sobre o ID da própria conta corrente debitada (BANK)
+            const isBankDebitPayment = !paymentItem.isCreditCardTx && paymentItem.accountType !== 'CREDIT';
+            const syntheticBankCardId = pBankId.startsWith('bank_pluggy_') ? ('card_' + pBankId.replace('bank_pluggy_', '')) : '';
+            const hasExplicitValidCardId = Boolean(pCardId && !(isBankDebitPayment && syntheticBankCardId && pCardId === syntheticBankCardId));
+            if (hasExplicitValidCardId) {
                 if (pCardId === cardId || pCardId === cardBankId || (shortCardAcc && pCardId.includes(shortCardAcc))) return true;
                 if (cardId || cardBankId) return false;
             }
@@ -6558,6 +6562,7 @@ function openBankModal() {
                         inst: st.inst || undefined,
                         amount: Number(Number(st.amount).toFixed(2)),
                         bankId: targetBankId,
+                        cardId: isCreditStmt ? (st.cardId || (String(targetBankId || '').startsWith('bank_pluggy_') ? 'card_' + String(targetBankId).replace('bank_pluggy_', '') : undefined)) : undefined,
                         accountId: st.accountId || undefined,
                         cardNumber: st.cardNumber || undefined,
                         tx_group: dim.tx_group,
@@ -7982,35 +7987,41 @@ function openBankModal() {
 
             // 3. Carrega Extratos OFX/CSV/OpenFinance mesclando public.bank_statements e settings_json.bankStatements sem perder dados no F5
             const relStmtsMapped = Array.isArray(profile._relStatements) && profile._relStatements.length > 0
-                ? profile._relStatements.map(s => ({
-                    id: Number(s.id),
-                    fitid: s.fitid || '',
-                    bankId: s.bank_id || 'bank_geral',
-                    cardId: s.card_id || (s.bank_id && s.bank_id.startsWith('bank_pluggy_') ? 'card_' + s.bank_id.replace('bank_pluggy_', '') : undefined),
-                    month: s.month,
-                    cycleMonth: s.cycle_month || s.month,
-                    day: Number(s.day),
-                    type: s.type,
-                    desc: s.description,
-                    amount: Number(s.amount || 0),
-                    tx_group: s.tx_group || undefined,
-                    show_on_home: typeof s.show_on_home === 'boolean' ? s.show_on_home : false,
-                    accountType: s.account_type || undefined,
-                    isCreditCardTx: typeof s.is_credit_card_tx === 'boolean' ? s.is_credit_card_tx : Boolean(s.is_credit_card_tx),
-                    pluggyCategory: s.pluggy_category || undefined,
-                    billForecastDate: s.bill_forecast_date || s.raw_data?.creditCardMetadata?.billForecastDate || s.month,
-                    billId: s.bill_id || s.raw_data?.creditCardMetadata?.billId || null,
-                    isAdvancePayment: Boolean(s.is_advance_payment),
-                    purchase_date: s.purchase_date || null,
-                    transferred_at: s.transferred_at || s.purchase_date || null,
-                    raw_data: s.raw_data || null,
-                    raw_description: s.raw_description || null,
-                    settlementPhase: s.settlement_phase || undefined,
-                    closingDayUsed: s.closing_day_used ? Number(s.closing_day_used) : undefined,
-                    dueDayUsed: s.due_day_used ? Number(s.due_day_used) : undefined,
-                    isSyntheticGapFill: Boolean(s.is_synthetic_gap_fill),
-                    isAlreadyCycleAllocated: true
-                }))
+                ? profile._relStatements.map(s => {
+                    const isCreditRow = Boolean(s.is_credit_card_tx || s.account_type === 'CREDIT');
+                    const synthCardId = (isCreditRow && s.bank_id && s.bank_id.startsWith('bank_pluggy_'))
+                        ? 'card_' + s.bank_id.replace('bank_pluggy_', '')
+                        : undefined;
+                    return {
+                        id: Number(s.id),
+                        fitid: s.fitid || '',
+                        bankId: s.bank_id || 'bank_geral',
+                        cardId: s.card_id || synthCardId,
+                        month: s.month,
+                        cycleMonth: s.cycle_month || s.month,
+                        day: Number(s.day),
+                        type: s.type,
+                        desc: s.description,
+                        amount: Number(s.amount || 0),
+                        tx_group: s.tx_group || undefined,
+                        show_on_home: typeof s.show_on_home === 'boolean' ? s.show_on_home : false,
+                        accountType: s.account_type || undefined,
+                        isCreditCardTx: typeof s.is_credit_card_tx === 'boolean' ? s.is_credit_card_tx : Boolean(s.is_credit_card_tx),
+                        pluggyCategory: s.pluggy_category || undefined,
+                        billForecastDate: s.bill_forecast_date || s.raw_data?.creditCardMetadata?.billForecastDate || s.month,
+                        billId: s.bill_id || s.raw_data?.creditCardMetadata?.billId || null,
+                        isAdvancePayment: Boolean(s.is_advance_payment),
+                        purchase_date: s.purchase_date || null,
+                        transferred_at: s.transferred_at || s.purchase_date || null,
+                        raw_data: s.raw_data || null,
+                        raw_description: s.raw_description || null,
+                        settlementPhase: s.settlement_phase || undefined,
+                        closingDayUsed: s.closing_day_used ? Number(s.closing_day_used) : undefined,
+                        dueDayUsed: s.due_day_used ? Number(s.due_day_used) : undefined,
+                        isSyntheticGapFill: Boolean(s.is_synthetic_gap_fill),
+                        isAlreadyCycleAllocated: true
+                    };
+                })
                 : [];
             const settingsStmts = Array.isArray(remoteSettings.bankStatements) ? remoteSettings.bankStatements : [];
             // REGRA DE OURO: Se a tabela relacional (bank_statements) já retornou dados, ela é a fonte
