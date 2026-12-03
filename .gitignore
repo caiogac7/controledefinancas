@@ -1,5 +1,6 @@
 # Dependências e build/cache local
 node_modules/
+public/
 scratch/
 .vercel
 .DS_Store
@@ -13,6 +14,11 @@ yarn-error.log*
 .env.*
 !.env.example
 
+# Backups, patches e arquivos legados (histórico já fica no Git)
+*.bak
+*.bak_*
+*.patch
+
 # Dados bancários reais, extratos e JSONs de debug/análise (PROIBIDO no Git)
 json para anlise.json
 *anlise*.json
@@ -24,4 +30,3 @@ json para anlise.json
 pluggy_*.json
 *.ofx
 *.csv
-*.bak_*

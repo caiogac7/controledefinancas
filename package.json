@@ -2,10 +2,10 @@
   "name": "finan",
   "version": "1.0.0",
   "scripts": {
-    "dev": "node server.js",
+    "dev": "node scripts/build.cjs && node server.js",
     "start": "node server.js",
-    "test": "node --test tests/finance-core.test.cjs tests/security.test.cjs",
-    "build": "node -e \"const fs=require('fs'); fs.mkdirSync('public/js',{recursive:true}); fs.mkdirSync('public/css',{recursive:true}); ['index.html','manifest.json','favicon.ico','icon-192.png','icon-512.png'].forEach(f=>fs.existsSync(f)&&fs.copyFileSync(f,'public/'+f)); ['js/app.js','js/bootstrap.js','js/finance-core.js','js/icons.js','js/tailwind-config.js'].forEach(f=>fs.existsSync(f)&&fs.copyFileSync(f,'public/'+f)); ['css/style.css'].forEach(f=>fs.existsSync(f)&&fs.copyFileSync(f,'public/'+f)); console.log('Public synced successfully');\""
+    "test": "node --test tests/finance-core.test.cjs tests/security.test.cjs tests/backend-sync-and-api.test.cjs",
+    "build": "node scripts/build.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.0.0",
@@ -13,6 +13,8 @@
     "pluggy-sdk": "^0.93.0"
   },
   "devDependencies": {
+    "esbuild": "^0.25.12",
+    "tailwindcss": "^3.4.19",
     "vercel": "^65.12.1"
   }
 }

@@ -66,7 +66,7 @@
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
-        const APP_CACHE_VERSION = '20261203_v25_security_hardening';
+        const APP_CACHE_VERSION = '20261203_v26_perf_tailwind_minified';
         if (lastAppVer !== APP_CACHE_VERSION) {
             for (let i = localStorage.length - 1; i >= 0; i--) {
                 const k = localStorage.key(i);
@@ -78,10 +78,16 @@
         }
     } catch (_) {}
 
-    // 3. Carrega o app principal estritamente após a criação de window.__supabaseClient com bust de cache para mobile
+    // 3. Carrega o app principal e em seguida o módulo do Consultor IA com bust de cache
     const script = document.createElement('script');
     script.defer = true;
-    const APP_CACHE_VERSION = '20261203_v25_security_hardening';
+    const APP_CACHE_VERSION = '20261203_v26_perf_tailwind_minified';
     script.src = `js/app.js?v=${APP_CACHE_VERSION}`;
+    script.onload = () => {
+        const aiScript = document.createElement('script');
+        aiScript.defer = true;
+        aiScript.src = `js/ai-advisor.js?v=${APP_CACHE_VERSION}`;
+        document.body.appendChild(aiScript);
+    };
     document.body.appendChild(script);
 })();

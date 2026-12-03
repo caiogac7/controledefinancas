@@ -1,4 +1,5 @@
 const { fillInstallmentGaps, createSupabaseRestClient } = require('./pluggy-sync');
+const { applySecureCors } = require('./_security');
 
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 
@@ -180,8 +181,10 @@ async function calculateInvoiceDetails({
         const instLabel = String(tx.inst || '');
         const isInstallment = totalInst > 1 || /\d+\/\d+/.test(instLabel);
 
-        // Identifica competência (mês de cobrança)
-        const competenceMonth = String(ccMeta.billForecastDate || ccMeta.billPostDate || tx.installmentMonth || tx.month || '').slice(0, 7);
+        // Identifica competência (mês de cobrança) — parcelas sintéticas respeitam seu mês/ciclo projetado
+        const competenceMonth = tx.isSyntheticGapFill
+            ? String(tx.cycleMonth || tx.month || '').slice(0, 7)
+            : String(ccMeta.billForecastDate || ccMeta.billPostDate || tx.installmentMonth || tx.month || '').slice(0, 7);
 
         // Data da compra (purchaseDate ou date)
         const rawDate = String(tx.purchaseDate || tx.date || (tx.paidAt ? tx.paidAt.slice(0, 10) : '') || '').slice(0, 10);
@@ -316,8 +319,15 @@ async function calculateInvoiceDetails({
  * Handler HTTP da API Vercel Serverless (POST /api/calculate-invoice)
  */
 async function handler(req, res) {
+    const cors = applySecureCors(req, res, {
+        methods: 'POST,OPTIONS',
+        headers: 'Content-Type, Authorization, X-Requested-With'
+    });
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        return res.status(cors.allowed ? 200 : 403).end();
+    }
+    if (!cors.allowed) {
+        return res.status(403).json({ erro: 'Origem não autorizada.' });
     }
     if (req.method !== 'POST') {
         return res.status(405).json({ erro: 'Método não permitido. Utilize POST.' });

@@ -756,8 +756,19 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
                 const targetMonth = shiftMonthKey(sampleMonth, delta);
                 const syntheticId = `syn_${grp.groupKey}_p${i}`;
 
+                const syntheticMeta = sampleTx.creditCardMetadata
+                    ? {
+                        ...sampleTx.creditCardMetadata,
+                        installmentNumber: i,
+                        totalInstallments: grp.tot,
+                        billForecastDate: `${targetMonth}-01`,
+                        billPostDate: null
+                    }
+                    : undefined;
+
                 result.push({
                     ...sampleTx,
+                    ...(syntheticMeta ? { creditCardMetadata: syntheticMeta } : {}),
                     id: syntheticId,
                     fitid: `pluggy_${syntheticId}`,
                     rawMonth: targetMonth,
