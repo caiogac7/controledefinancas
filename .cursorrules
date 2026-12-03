@@ -12,9 +12,10 @@
    - NUNCA quebrar, alterar sem necessidade ou remover requisições, endpoints e fluxos que já estão funcionando em produção (ex: `/api/pluggy-sync`, `/api/pluggy-connect-token`, `/api/config`, autenticação Supabase, renderizações e rotinas de conciliação).
    - Quaisquer melhorias ou novas funcionalidades de IA devem ser aditivas, modulares e resilientes, mantendo fallbacks funcionais e respeitando contratos de dados existentes.
 
-2. ARQUIVOS SOMENTE LEITURA (PROIBIDO INJETAR):
-   - O arquivo `json para anlise.json` e quaisquer arquivos com `debug` ou `raw` no nome (ex: `pluggy_card_raw_debug_*.json`) existem ESTRITAMENTE para análise de estrutura e entendimento das regras de negócio.
-   - NUNCA importe, faça seed, injete no banco de dados ou conecte esses arquivos `.json` ao código do Frontend ou Backend do site.
+2. PROTEÇÃO DE DADOS BANCÁRIOS E ARQUIVOS DE DEBUG (PROIBIDO COMMITAR OU INJETAR):
+   - NUNCA commitar nem versionar dados bancários reais, extratos (`.ofx`, `.csv`) ou arquivos `.json` de debug/análise/raw/backup (ex.: `pluggy_card_raw_debug_*.json`, `*analise*.json`). Eles devem permanecer bloqueados no `.gitignore`.
+   - NUNCA importe, faça seed, injete no banco de dados ou conecte arquivos `.json` locais de debug ao código do Frontend ou Backend do site.
+   - Se precisar de dados de teste, utilize exclusivamente massas fictícias e anonimizadas em `tests/`.
    - Toda alimentação de dados do sistema deve vir exclusivamente das rotas reais da API / banco de dados da aplicação.
 
 3. IDIOMA E COMUNICAÇÃO:
