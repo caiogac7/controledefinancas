@@ -66,7 +66,7 @@
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
-        const APP_CACHE_VERSION = '20261203_v26_perf_tailwind_minified';
+        const APP_CACHE_VERSION = '20261203_v27_scope_and_batch_fix';
         if (lastAppVer !== APP_CACHE_VERSION) {
             for (let i = localStorage.length - 1; i >= 0; i--) {
                 const k = localStorage.key(i);
@@ -81,7 +81,7 @@
     // 3. Carrega o app principal e em seguida o módulo do Consultor IA com bust de cache
     const script = document.createElement('script');
     script.defer = true;
-    const APP_CACHE_VERSION = '20261203_v26_perf_tailwind_minified';
+    const APP_CACHE_VERSION = '20261203_v27_scope_and_batch_fix';
     script.src = `js/app.js?v=${APP_CACHE_VERSION}`;
     script.onload = () => {
         const aiScript = document.createElement('script');

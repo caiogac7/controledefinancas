@@ -7369,8 +7369,39 @@ function openBankModal() {
             return transactions.filter(t => t.type === originalTx.type && normalizeSeriesName(t.desc) === origKey);
         }
 
+        function resetScopeModalButtons(actionMode = 'edit') {
+            const isDel = actionMode === 'delete';
+            const bSingle = document.getElementById('btn-scope-single');
+            const bFuture = document.getElementById('btn-scope-future');
+            const bAll = document.getElementById('btn-scope-all');
+
+            if (bSingle) {
+                bSingle.disabled = false;
+                bSingle.innerHTML = `
+                    <p class="text-xs font-extrabold text-slate-800 dark:text-white">Apenas esta parcela (neste mês)</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">${isDel ? 'Exclui somente o lançamento do mês selecionado.' : 'Altera somente o lançamento do mês selecionado.'}</p>
+                `;
+            }
+            if (bFuture) {
+                bFuture.disabled = false;
+                bFuture.innerHTML = `
+                    <p class="text-xs font-extrabold text-rose-400">Esta e as próximas (Futuras)</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">${isDel ? 'Exclui este mês e todas as parcelas dos meses seguintes.' : 'Altera este mês e todas as parcelas dos meses seguintes.'}</p>
+                `;
+            }
+            if (bAll) {
+                bAll.disabled = false;
+                bAll.innerHTML = `
+                    <p class="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">Todas (Antigas, esta e futuras)</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">${isDel ? 'Exclui em todos os meses (passados, atual e futuros).' : 'Aplica em todos os meses (passados, atual e futuros).'}</p>
+                `;
+            }
+        }
+
         function openScopeModal() {
+            resetScopeModalButtons(pendingScopedOperation?.action || 'edit');
             const m = document.getElementById('scope-modal');
+            if (!m) return;
             m.classList.remove('hidden');
             m.classList.add('flex');
             lucide.createIcons();
@@ -7378,9 +7409,12 @@ function openBankModal() {
 
         function closeScopeModal() {
             const m = document.getElementById('scope-modal');
-            m.classList.add('hidden');
-            m.classList.remove('flex');
+            if (m) {
+                m.classList.add('hidden');
+                m.classList.remove('flex');
+            }
             pendingScopedOperation = null;
+            resetScopeModalButtons('edit');
         }
 
         async function executeScopedAction(scope) {
@@ -7403,6 +7437,8 @@ function openBankModal() {
                     </div>
                 `;
             }
+
+            let closedOptimistically = false;
 
             try {
                 if (action === 'edit') {
@@ -7468,6 +7504,7 @@ function openBankModal() {
 
                     closeScopeModal();
                     closeTransactionModal();
+                    closedOptimistically = true;
                     syncMonthsFromTransactions();
                     renderAll();
                     showActionToast('✅ Alterações salvas com sucesso!');
@@ -7522,9 +7559,10 @@ function openBankModal() {
                         });
                     }
 
-                    // Optimistic UI imediata: fecha modais e atualiza tela em 0ms
+                    // Optimistic UI imediata: fecha modais e restaura botões em 0ms
                     closeScopeModal();
                     closeTransactionModal();
+                    closedOptimistically = true;
                     syncMonthsFromTransactions();
                     renderAll();
 
@@ -7542,9 +7580,11 @@ function openBankModal() {
                     return;
                 }
             } finally {
-                btns.forEach(b => { if (b) b.disabled = false; });
-                closeScopeModal();
-                closeTransactionModal();
+                if (!closedOptimistically) {
+                    resetScopeModalButtons('edit');
+                    closeScopeModal();
+                    closeTransactionModal();
+                }
             }
         }
 
@@ -12186,6 +12226,43 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         }
         window.updateBatchActionBarUI = updateBatchActionBarUI;
 
+        let currentBatchBankScope = 'future';
+        let currentBatchInstScope = 'future';
+
+        function updateScopeButtonsUI(attrName, activeScope) {
+            document.querySelectorAll(`[${attrName}]`).forEach(btn => {
+                const val = btn.getAttribute(attrName);
+                const isActive = val === activeScope;
+                btn.className = isActive
+                    ? 'w-full text-left p-2.5 rounded-xl border border-[#FF2E4D] bg-rose-950/30 ring-1 ring-[#FF2E4D]/40 transition'
+                    : 'w-full text-left p-2.5 rounded-xl border border-slate-700 bg-slate-900/60 hover:border-rose-500/50 transition';
+            });
+        }
+
+        function setBatchBankScope(scope) {
+            currentBatchBankScope = ['single', 'future', 'all'].includes(scope) ? scope : 'future';
+            updateScopeButtonsUI('data-batch-bank-scope', currentBatchBankScope);
+        }
+        window.setBatchBankScope = setBatchBankScope;
+
+        function setBatchInstScope(scope) {
+            currentBatchInstScope = ['single', 'future', 'all'].includes(scope) ? scope : 'future';
+            updateScopeButtonsUI('data-batch-inst-scope', currentBatchInstScope);
+        }
+        window.setBatchInstScope = setBatchInstScope;
+
+        function resolveTargetCardIdForBank(bankObj) {
+            if (!bankObj) return '';
+            const isCreditTarget = typeof isCreditCardBank === 'function' && isCreditCardBank(bankObj);
+            if (!isCreditTarget) return '';
+            const bIdStr = String(bankObj.id || '');
+            const linkedCard = savedCards.find(c =>
+                String(c.bankId) === bIdStr ||
+                String(c.id) === `card_${bIdStr.replace('bank_pluggy_', '')}`
+            );
+            return linkedCard ? String(linkedCard.id) : '';
+        }
+
         function openBatchChangeBankModal() {
             if (selectedTxIds.size === 0) {
                 alert('Selecione pelo menos um lançamento para alterar a carteira.');
@@ -12196,6 +12273,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const totalEl = document.getElementById('batch-change-bank-total');
             const summaryEl = document.getElementById('batch-change-bank-items-summary');
             const bankSel = document.getElementById('batch-target-bank-select');
+            const confirmBtn = document.getElementById('btn-batch-confirm-bank-change');
 
             const selectedList = transactions.filter(t => selectedTxIds.has(Number(t.id)));
             const total = selectedList.reduce((acc, t) => acc + Number(t.amount || 0), 0);
@@ -12216,11 +12294,18 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             }
 
             if (bankSel) {
-                const selectableBanks = banks.filter(b => b.type !== 'Cartão de Crédito');
-                bankSel.innerHTML = selectableBanks.map(b => `
+                bankSel.innerHTML = banks.map(b => `
                     <option value="${escapeHtml(b.id)}">${escapeHtml(b.emoji || '🏦')} ${escapeHtml(b.name)}</option>
                 `).join('');
             }
+
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i> Confirmar Alteração em Massa`;
+            }
+
+            const hasRecurringOrInstallment = selectedList.some(t => findRelatedSeries(t).length > 1);
+            setBatchBankScope(hasRecurringOrInstallment ? 'future' : 'single');
 
             if (modal) {
                 modal.classList.remove('hidden');
@@ -12247,22 +12332,37 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
             const targetBank = banks.find(b => String(b.id) === String(newBankId));
             const bankName = targetBank?.name || 'Nova Carteira';
-            const count = selectedTxIds.size;
+            const nextCardId = resolveTargetCardIdForBank(targetBank);
+            const scope = currentBatchBankScope || 'single';
+            const anchors = transactions.filter(t => selectedTxIds.has(Number(t.id)));
 
             const btn = document.getElementById('btn-batch-confirm-bank-change');
-            let origHtml = '';
+            const origHtml = `<i data-lucide="check" class="w-4 h-4"></i> Confirmar Alteração em Massa`;
             if (btn) {
-                origHtml = btn.innerHTML;
                 btn.disabled = true;
                 btn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i> Atualizando...`;
                 if (typeof lucide !== 'undefined') lucide.createIcons();
             }
 
             try {
+                let updatedCount = 0;
                 transactions.forEach(t => {
-                    if (selectedTxIds.has(Number(t.id))) {
+                    const isAnchor = selectedTxIds.has(Number(t.id));
+                    let matchesScope = isAnchor;
+
+                    if (!matchesScope && scope !== 'single') {
+                        const tKey = normalizeSeriesName(t.desc);
+                        matchesScope = anchors.some(anchor => {
+                            if (t.type !== anchor.type || tKey !== normalizeSeriesName(anchor.desc)) return false;
+                            if (scope === 'all') return true;
+                            return String(t.month).trim() >= String(anchor.month).trim();
+                        });
+                    }
+
+                    if (matchesScope) {
                         t.bankId = newBankId;
-                        t.cardId = ''; // Desacopla de cartão se movido para conta bancária/carteira física
+                        t.cardId = nextCardId;
+                        updatedCount++;
                     }
                 });
 
@@ -12270,12 +12370,12 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 clearTxSelection();
                 renderAll();
 
+                showActionToast(`✅ Carteira alterada para "${bankName}" em ${updatedCount} lançamento(s)/parcela(s)!`);
+
                 if (currentUser) {
                     currentUser.transactions_json = transactions;
                     await CloudDB.saveUserData(currentUser.id, currentUser, transactions);
                 }
-
-                showActionToast(`✅ Carteira alterada para "${bankName}" em ${count} lançamento(s)!`);
             } catch (err) {
                 alert(`Erro ao alterar carteira em massa: ${err?.message || err}`);
             } finally {
@@ -12303,6 +12403,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const modal = document.getElementById('batch-change-installments-bank-modal');
             const listEl = document.getElementById('batch-installments-list');
             const bankSel = document.getElementById('batch-installments-target-bank');
+            const confirmBtn = document.getElementById('btn-confirm-batch-installments-bank');
 
             if (listEl) {
                 listEl.innerHTML = activeInstallments.map(t => {
@@ -12324,11 +12425,16 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             }
 
             if (bankSel) {
-                const selectableBanks = banks.filter(b => b.type !== 'Cartão de Crédito');
-                bankSel.innerHTML = selectableBanks.map(b => `
+                bankSel.innerHTML = banks.map(b => `
                     <option value="${escapeHtml(b.id)}">${escapeHtml(b.emoji || '🏦')} ${escapeHtml(b.name)}</option>
                 `).join('');
             }
+
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i> Confirmar Transferência em Massa`;
+            }
+            setBatchInstScope('future');
 
             if (modal) {
                 modal.classList.remove('hidden');
@@ -12368,15 +12474,17 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
             const targetBank = banks.find(b => String(b.id) === String(newBankId));
             const bankName = targetBank?.name || 'Nova Carteira';
+            const nextCardId = resolveTargetCardIdForBank(targetBank);
+            const scope = currentBatchInstScope || 'future';
+            const curMonthKey = String((MONTHS[currentMonthIndex] || MONTHS[0])?.key || '').trim();
 
             const selectedSeriesKeys = new Set(boxes.map(b => b.getAttribute('data-series-key')).filter(Boolean));
             const selectedDescs = new Set(boxes.map(b => normalizeSeriesName(b.getAttribute('data-desc'))).filter(Boolean));
             const selectedTxIdsList = new Set(boxes.map(b => Number(b.getAttribute('data-tx-id'))).filter(Boolean));
 
             const btn = document.getElementById('btn-confirm-batch-installments-bank');
-            let origHtml = '';
+            const origHtml = `<i data-lucide="check" class="w-4 h-4"></i> Confirmar Transferência em Massa`;
             if (btn) {
-                origHtml = btn.innerHTML;
                 btn.disabled = true;
                 btn.innerHTML = `<i data-lucide="loader" class="w-4 h-4 animate-spin"></i> Atualizando parcelas...`;
                 if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -12385,14 +12493,22 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             try {
                 let updatedCount = 0;
                 transactions.forEach(t => {
+                    if (t.type !== 'expense') return;
                     const matchesId = selectedTxIdsList.has(Number(t.id));
                     const sKey = t.seriesId || buildSeriesId(t.type, t.desc);
                     const matchesSeries = selectedSeriesKeys.has(sKey);
                     const matchesDesc = selectedDescs.has(normalizeSeriesName(t.desc));
+                    if (!matchesId && !matchesSeries && !matchesDesc) return;
 
-                    if (matchesId || matchesSeries || matchesDesc) {
+                    const tMonth = String(t.month || '').trim();
+                    const inScope =
+                        (scope === 'single' && (matchesId || tMonth === curMonthKey)) ||
+                        (scope === 'future' && tMonth >= curMonthKey) ||
+                        (scope === 'all');
+
+                    if (inScope) {
                         t.bankId = newBankId;
-                        t.cardId = '';
+                        t.cardId = nextCardId;
                         updatedCount++;
                     }
                 });
@@ -12400,12 +12516,12 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 closeBatchChangeInstallmentsBankModal();
                 renderAll();
 
+                showActionToast(`✅ ${boxes.length} contrato(s) (${updatedCount} parcela(s)) transferidos para "${bankName}"!`);
+
                 if (currentUser) {
                     currentUser.transactions_json = transactions;
                     await CloudDB.saveUserData(currentUser.id, currentUser, transactions);
                 }
-
-                showActionToast(`✅ ${boxes.length} contrato(s) (${updatedCount} parcelas) transferidos para "${bankName}"!`);
             } catch (err) {
                 alert(`Erro ao transferir parcelas em massa: ${err?.message || err}`);
             } finally {

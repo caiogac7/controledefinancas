@@ -32,12 +32,12 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa e SRI -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261203_v26"></script>
+    <script src="js/icons.js?v=20261203_v27"></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261203_v26">
+    <link rel="stylesheet" href="css/style.css?v=20261203_v27">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -2248,9 +2248,26 @@
                 </label>
                 <select id="batch-target-bank-select" class="w-full px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-white focus:ring-2 focus:ring-[#FF2E4D]">
                 </select>
-                <p class="text-[11px] text-slate-400">
-                    Todos os lançamentos selecionados serão transferidos imediatamente para esta conta.
-                </p>
+            </div>
+
+            <div id="batch-bank-scope-box" class="space-y-1.5">
+                <label class="block text-xs font-extrabold text-slate-200">
+                    Onde deseja aplicar a mudança de carteira?
+                </label>
+                <div class="space-y-1.5" role="radiogroup" aria-label="Escopo da mudança de carteira em lote">
+                    <button type="button" data-batch-bank-scope="single" onclick="setBatchBankScope('single')" class="w-full text-left p-2.5 rounded-xl border border-slate-700 bg-slate-900/60 hover:border-rose-500/50 transition">
+                        <p class="text-xs font-extrabold text-white">Apenas esta parcela / neste mês</p>
+                        <p class="text-[11px] text-slate-400">Altera somente os lançamentos selecionados neste mês.</p>
+                    </button>
+                    <button type="button" data-batch-bank-scope="future" onclick="setBatchBankScope('future')" class="w-full text-left p-2.5 rounded-xl border border-[#FF2E4D] bg-rose-950/30 ring-1 ring-[#FF2E4D]/40 transition">
+                        <p class="text-xs font-extrabold text-rose-400">Esta e as próximas (Futuras)</p>
+                        <p class="text-[11px] text-slate-400">Altera este mês e as parcelas/ocorrências dos meses seguintes.</p>
+                    </button>
+                    <button type="button" data-batch-bank-scope="all" onclick="setBatchBankScope('all')" class="w-full text-left p-2.5 rounded-xl border border-slate-700 bg-slate-900/60 hover:border-rose-500/50 transition">
+                        <p class="text-xs font-extrabold text-emerald-400">Todas (Antigas, esta e futuras)</p>
+                        <p class="text-[11px] text-slate-400">Aplica em todos os meses da série (passados, atual e futuros).</p>
+                    </button>
+                </div>
             </div>
 
             <div class="pt-2 space-y-2">
@@ -2299,9 +2316,26 @@
                 </label>
                 <select id="batch-installments-target-bank" class="w-full px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-white focus:ring-2 focus:ring-[#FF2E4D]">
                 </select>
-                <p class="text-[11px] text-slate-400">
-                    A parcela deste mês e todas as parcelas futuras dos contratos selecionados serão transferidas para esta carteira.
-                </p>
+            </div>
+
+            <div class="space-y-1.5">
+                <label class="block text-xs font-extrabold text-slate-200">
+                    Onde deseja aplicar a transferência?
+                </label>
+                <div class="space-y-1.5" role="radiogroup" aria-label="Escopo da transferência de parcelas em massa">
+                    <button type="button" data-batch-inst-scope="single" onclick="setBatchInstScope('single')" class="w-full text-left p-2.5 rounded-xl border border-slate-700 bg-slate-900/60 hover:border-rose-500/50 transition">
+                        <p class="text-xs font-extrabold text-white">Apenas esta parcela (neste mês)</p>
+                        <p class="text-[11px] text-slate-400">Altera somente a parcela do mês selecionado.</p>
+                    </button>
+                    <button type="button" data-batch-inst-scope="future" onclick="setBatchInstScope('future')" class="w-full text-left p-2.5 rounded-xl border border-[#FF2E4D] bg-rose-950/30 ring-1 ring-[#FF2E4D]/40 transition">
+                        <p class="text-xs font-extrabold text-rose-400">Esta e as próximas (Futuras)</p>
+                        <p class="text-[11px] text-slate-400">Altera este mês e todas as parcelas dos meses seguintes.</p>
+                    </button>
+                    <button type="button" data-batch-inst-scope="all" onclick="setBatchInstScope('all')" class="w-full text-left p-2.5 rounded-xl border border-slate-700 bg-slate-900/60 hover:border-rose-500/50 transition">
+                        <p class="text-xs font-extrabold text-emerald-400">Todas (Antigas, esta e futuras)</p>
+                        <p class="text-[11px] text-slate-400">Aplica em todos os meses (passados, atual e futuros).</p>
+                    </button>
+                </div>
             </div>
 
             <div class="pt-2 space-y-2">
@@ -3170,8 +3204,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261203_v26"></script>
-    <script src="js/bootstrap.js?v=20261203_v26"></script>
+    <script src="js/finance-core.js?v=20261203_v27"></script>
+    <script src="js/bootstrap.js?v=20261203_v27"></script>
 
 </body>
 </html>
