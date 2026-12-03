@@ -75,6 +75,7 @@ body {
 /* CARDS PADRÃO PLUGGY (NITIDEZ ABSOLUTA, SEM ROTAÇÃO 3D QUE BORRE FONTES) */
 .pluggy-card, .card, [data-card] {
     position: relative;
+    min-width: 0;
     border-radius: 1rem;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -100,6 +101,7 @@ body {
 /* CARDS DOS BANCOS (NITIDEZ CRISTALINA, SEM DISTORÇÃO SUBPIXEL) */
 .pluggy-bank-card {
     position: relative;
+    min-width: 0;
     overflow: hidden;
     border-radius: 1.25rem;
     -webkit-font-smoothing: antialiased;
@@ -560,4 +562,12 @@ body.privacy-active .privacy-sensitive {
     word-break: normal;
     overflow-wrap: break-word;
     hyphens: none;
+}
+
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
 }
