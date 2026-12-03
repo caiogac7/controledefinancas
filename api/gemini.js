@@ -1,20 +1,22 @@
+const { applySecureCors, verifySupabaseUserJwt } = require('./_security');
+
 /**
  * POST /api/gemini
  * Proxy Seguro BYOK (Bring Your Own Key) para Google Gemini API v1beta (CommonJS / Node 18+ nativo).
- * Arquitetura Multi-usuário: utiliza exclusivamente a chave do usuário autenticado (header x-gemini-key),
+ * Arquitetura Multi-usuário: exige sessão Supabase válida e utiliza exclusivamente a chave do usuário (header x-gemini-key),
  * validando o prefixo oficial "AIza" e operando com os modelos Gemini 2.5 / 2.0.
  */
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Gemini-Key, x-gemini-key'
-  );
+  const cors = applySecureCors(req, res, {
+    methods: 'POST,OPTIONS',
+    headers: 'Content-Type, Authorization, X-Requested-With, X-Gemini-Key, x-gemini-key'
+  });
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(cors.allowed ? 200 : 403).end();
+  }
+  if (!cors.allowed) {
+    return res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
   }
 
   if (req.method !== 'POST') {
@@ -22,6 +24,16 @@ module.exports = async function handler(req, res) {
   }
 
   try {
+    // Valida autenticação do usuário no Supabase (OWASP A01 / A07)
+    const authCheck = await verifySupabaseUserJwt(req);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status || 401).json({
+        ok: false,
+        code: 'UNAUTHORIZED',
+        error: authCheck.error || 'Sessão inválida ou expirada.'
+      });
+    }
+
     const userKeyHeader = req.headers['x-gemini-key'] || req.headers['X-Gemini-Key'];
     const apiKey = (userKeyHeader && typeof userKeyHeader === 'string') ? userKeyHeader.trim() : '';
 
@@ -30,6 +42,13 @@ module.exports = async function handler(req, res) {
         ok: false,
         code: 'API_KEY_MISSING',
         error: 'Chave de API do Gemini ausente no seu perfil. Acesse Configurações da Chave e informe sua chave de API.'
+      });
+    }
+    if (!/^AIza[0-9A-Za-z\-_]{20,100}$/.test(apiKey)) {
+      return res.status(400).json({
+        ok: false,
+        code: 'API_KEY_INVALID',
+        error: 'Formato de chave Gemini inválido. Verifique sua chave no Google AI Studio.'
       });
     }
 

@@ -1,3 +1,5 @@
+const { applySecureCors } = require('./_security');
+
 /**
  * GET /api/config
  * Entrega as chaves PÚBLICAS (anon key do Supabase)
@@ -6,8 +8,17 @@
  * NUNCA coloque a SUPABASE_SERVICE_ROLE_KEY aqui.
  */
 module.exports = function handler(req, res) {
+    const cors = applySecureCors(req, res, {
+        methods: 'GET,OPTIONS',
+        headers: 'Content-Type',
+        allowCredentials: false,
+        noStore: false
+    });
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        return res.status(cors.allowed ? 200 : 403).end();
+    }
+    if (!cors.allowed) {
+        return res.status(403).json({ erro: 'Origem não autorizada' });
     }
     if (req.method !== 'GET') {
         return res.status(405).json({ erro: 'Método não permitido' });

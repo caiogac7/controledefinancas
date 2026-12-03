@@ -1,4 +1,5 @@
 const { createSupabaseRestClient, createPluggyRestClient } = require('./pluggy-sync');
+const { verifyWebhookAuth } = require('./_security');
 
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 
@@ -28,16 +29,36 @@ function getSaoPauloTimestamp() {
  */
 module.exports = async function handler(req, res) {
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        return res.status(405).end();
     }
     if (req.method !== 'POST') {
         return res.status(405).json({ erro: 'Método não permitido' });
     }
 
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+
+    // Autenticação obrigatória fail-closed do Webhook (OWASP A01 / A07)
+    const webhookSecret = process.env.PLUGGY_WEBHOOK_SECRET || '';
+    const webhookAuth = verifyWebhookAuth(req, webhookSecret);
+    if (!webhookAuth.ok) {
+        if (webhookAuth.reason === 'secret_not_configured') {
+            console.error('[Pluggy Webhook] Bloqueado: variável PLUGGY_WEBHOOK_SECRET não configurada no servidor.');
+            return res.status(503).json({ erro: 'Webhook não configurado com segredo de validação no servidor.' });
+        }
+        console.warn('[Pluggy Webhook] Tentativa não autorizada rejeitada.');
+        return res.status(401).json({ erro: 'Assinatura ou segredo do webhook inválido.' });
+    }
+
     const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
-    const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+    const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     const PLUGGY_CLIENT_ID = process.env.PLUGGY_CLIENT_ID;
     const PLUGGY_CLIENT_SECRET = process.env.PLUGGY_CLIENT_SECRET;
+
+    if (!SUPABASE_KEY) {
+        console.error('[Pluggy Webhook] SUPABASE_SERVICE_ROLE_KEY ausente no servidor.');
+        return res.status(500).json({ erro: 'Configurações do servidor incompletas' });
+    }
 
     const { event, itemId, error: hookError } = req.body || {};
 
@@ -163,10 +184,10 @@ module.exports = async function handler(req, res) {
             }
         }
 
-        console.log(`[Pluggy Webhook] Sucesso no processamento do evento ${event} para o usuário ${userId}`);
-        return res.status(200).json({ recebido: true, processado: true, userId });
+        console.log(`[Pluggy Webhook] Sucesso no processamento do evento ${event} (${webhookAuth.method})`);
+        return res.status(200).json({ recebido: true, processado: true });
     } catch (err) {
         console.error('[Pluggy Webhook] Erro ao processar webhook:', err);
-        return res.status(500).json({ erro: 'Falha interna ao processar webhook: ' + (err?.message || 'Erro inesperado') });
+        return res.status(500).json({ erro: 'Falha interna ao processar webhook.' });
     }
 };

@@ -11,6 +11,18 @@
                 .replace(/'/g, '&#39;');
         }
 
+        function escapeJsAttr(value) {
+            return String(value ?? '')
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/\r/g, '')
+                .replace(/\n/g, '\\n')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
         // Arredondamento monetário estrito de alta precisão (Tratamento de ponto flutuante bancário)
         function roundCurrency(val) {
             return Math.round((Number(val || 0) + Number.EPSILON) * 100) / 100;
@@ -832,7 +844,7 @@
                                 (Array.isArray(bankStatements) && bankStatements.some(s => s.month === key));
 
                 return `
-                    <button type="button" onclick="pickMonthFromCalendar('${key}')"
+                    <button type="button" onclick="pickMonthFromCalendar('${escapeJsAttr(key)}')"
                         class="relative py-2.5 px-2 rounded-xl text-xs font-extrabold transition flex flex-col items-center justify-center border ${
                             isSelected
                                 ? 'bg-[#FF2E4D] text-white border-[#FF2E4D] shadow-md shadow-rose-950/40'
@@ -2865,7 +2877,7 @@
                             : (hasOpenBalanceNextCycle ? 'Fatura em processamento' : 'Sem pendências'));
 
                     return `
-                        <div onclick="openEditBankModal('${escapeHtml(b.id)}')" class="pluggy-bank-card p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-0">
+                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-0">
                             <div class="flex items-start justify-between gap-1.5 pb-1">
                                 <div class="flex items-center gap-2 min-w-0">
                                     <div class="pluggy-chip" title="Cartão Inteligente"></div>
@@ -2919,7 +2931,7 @@
                                         </div>
                                         <div class="flex items-center justify-between gap-2 text-[9px] text-slate-400 pt-1 border-t border-white/5">
                                             <span>Limite total não informado</span>
-                                            <button type="button" onclick="event.stopPropagation(); openEditBankModal('${escapeHtml(b.id)}');" class="text-rose-400 font-bold hover:underline whitespace-nowrap">
+                                            <button type="button" onclick="event.stopPropagation(); openEditBankModal('${escapeJsAttr(b.id)}');" class="text-rose-400 font-bold hover:underline whitespace-nowrap">
                                                 + Definir
                                             </button>
                                         </div>
@@ -2944,7 +2956,7 @@
                 const ownerBadge = (familySharingEnabled && activeFamilyView !== 'individual' && ownerName)
                     ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-300 border border-rose-500/30 font-bold">${escapeHtml(ownerName.split(' ')[0])}</span>`
                     : '';
-                const clickHandler = isMine ? `onclick="openEditBankModal('${escapeHtml(b.id)}')"` : '';
+                const clickHandler = isMine ? `onclick="openEditBankModal('${escapeJsAttr(b.id)}')"` : '';
                 const editIcon = isMine ? `<i data-lucide="sliders" class="w-3.5 h-3.5 text-slate-400 group-hover:text-rose-400 transition-colors flex-shrink-0"></i>` : '';
                 const statusTag = included
                     ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 text-[10px] font-extrabold whitespace-nowrap" title="Este banco soma no Saldo do Mês">✓ Soma no mês</span>`
@@ -3053,7 +3065,7 @@
                                         <p class="text-[11px] text-slate-400 mt-0.5 leading-snug">Fatura de ${escapeHtml(MONTHS[currentMonthIndex]?.label || '')}${faturaPaga > 0 ? ` • Abatido: ${formatBRL(faturaPaga)}` : ''}</p>
                                     </div>
                                 </div>
-                                <button onclick="openEditBankModal('${escapeHtml(b.id)}')" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-[#FF2E4D] flex-shrink-0" title="Editar Cartão">
+                                <button onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-[#FF2E4D] flex-shrink-0" title="Editar Cartão">
                                     <i data-lucide="pencil" class="w-4 h-4"></i>
                                 </button>
                             </div>
@@ -3105,7 +3117,7 @@
                                             </div>
                                             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1 border-t border-slate-200/50 dark:border-slate-800/80">
                                                 <span>Limite total não informado pelo banco</span>
-                                                <button type="button" onclick="openEditBankModal('${escapeHtml(b.id)}')" class="text-rose-400 font-bold hover:underline whitespace-nowrap">
+                                                <button type="button" onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="text-rose-400 font-bold hover:underline whitespace-nowrap">
                                                     + Definir Limite Total
                                                 </button>
                                             </div>
@@ -3150,7 +3162,7 @@
                                     <p class="text-[11px] text-slate-400 mt-0.5 leading-snug">${escapeHtml(b.type || 'Conta Corrente')} • Saldo Anterior: <span class="tabular-nums whitespace-nowrap">${formatBRL(metrics.carryIn)}</span>${initVal ? ` • Inicial: <span class="tabular-nums whitespace-nowrap">${formatBRL(initVal)}</span>` : ''}</p>
                                 </div>
                             </div>
-                            <button onclick="openEditBankModal('${escapeHtml(b.id)}')" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-[#FF2E4D] flex-shrink-0" title="Editar Conta / Saldo Inicial">
+                            <button onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-[#FF2E4D] flex-shrink-0" title="Editar Conta / Saldo Inicial">
                                 <i data-lucide="pencil" class="w-4 h-4"></i>
                             </button>
                         </div>
@@ -3189,7 +3201,7 @@
                                 <button onclick="openBalanceAlignmentModal()" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold hover:bg-amber-200 transition">
                                     Alinhar
                                 </button>
-                                <button onclick="openOfxModal('${escapeHtml(b.id)}')" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold whitespace-nowrap">
+                                <button onclick="openOfxModal('${escapeJsAttr(b.id)}')" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold whitespace-nowrap">
                                     Importar OFX/CSV
                                 </button>
                             </div>
@@ -3221,7 +3233,7 @@
                                 </div>
                                 <div class="flex items-center justify-between sm:justify-end gap-3 flex-shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-200/50 dark:border-white/5">
                                     <span class="font-extrabold tabular-nums whitespace-nowrap ${isInc ? 'text-emerald-600' : 'text-rose-600'}">${isInc ? '+' : '-'} ${formatBRL(s.amount)}</span>
-                                    <button onclick="deleteBankStatementItem('${escapeHtml(s.fitid || s.id)}')" class="p-1 text-slate-400 hover:text-rose-500 font-bold" title="Remover do extrato">×</button>
+                                    <button onclick="deleteBankStatementItem('${escapeJsAttr(s.fitid || s.id)}')" class="p-1 text-slate-400 hover:text-rose-500 font-bold" title="Remover do extrato">×</button>
                                 </div>
                             </div>
                         `;
@@ -3922,7 +3934,7 @@ function openBankModal() {
                                                 ${it.reverted ? `
                                                     <span class="text-[10px] font-extrabold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full">Revertido</span>
                                                 ` : `
-                                                    <button type="button" onclick="rollbackSystemAuditItem(${it.id})" class="px-2.5 py-1 rounded-lg bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 font-extrabold text-[10px] transition border border-rose-500/30">
+                                                    <button type="button" onclick="rollbackSystemAuditItem(${Number(it.id)})" class="px-2.5 py-1 rounded-lg bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 font-extrabold text-[10px] transition border border-rose-500/30">
                                                         Reverter
                                                     </button>
                                                 `}
@@ -4159,7 +4171,7 @@ function openBankModal() {
                         </div>
                         <div class="flex items-center gap-2 flex-shrink-0">
                             <span class="font-extrabold whitespace-nowrap ${total >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${total >= 0 ? '+' : ''}${escapeHtml(formatBRL(total))}</span>
-                            <button type="button" onclick="revertAlignmentBatch('${escapeHtml(g.batchId)}')" class="px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/60 hover:bg-rose-200 text-rose-700 dark:text-rose-300 font-extrabold transition">
+                            <button type="button" onclick="revertAlignmentBatch('${escapeJsAttr(g.batchId)}')" class="px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/60 hover:bg-rose-200 text-rose-700 dark:text-rose-300 font-extrabold transition">
                                 Reverter
                             </button>
                         </div>
@@ -5891,16 +5903,16 @@ function openBankModal() {
                         </div>
                         ${accSummaryHtml}
                         <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                            <button type="button" id="btn-sync-7d-${escapeHtml(item.id)}" onclick="syncPluggyItem('${escapeHtml(item.id)}', { silent: false, syncMode: '7d', triggerUpdate: true, buttonEl: this })" style="touch-action: manipulation;" class="px-3 py-1.5 rounded-lg bg-[#FF2E4D] hover:bg-[#E61937] text-white text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm" title="Sincroniza os últimos 7 dias">
+                            <button type="button" id="btn-sync-7d-${escapeHtml(item.id)}" onclick="syncPluggyItem('${escapeJsAttr(item.id)}', { silent: false, syncMode: '7d', triggerUpdate: true, buttonEl: this })" style="touch-action: manipulation;" class="px-3 py-1.5 rounded-lg bg-[#FF2E4D] hover:bg-[#E61937] text-white text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm" title="Sincroniza os últimos 7 dias">
                                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 7 Dias
                             </button>
-                            <button type="button" id="btn-sync-total-${escapeHtml(item.id)}" onclick="syncPluggyItem('${escapeHtml(item.id)}', { silent: false, syncMode: 'total', triggerUpdate: true, buttonEl: this })" style="touch-action: manipulation;" class="px-3 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-600 text-white text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm" title="Puxar absolutamente todo o histórico disponível na instituição">
+                            <button type="button" id="btn-sync-total-${escapeHtml(item.id)}" onclick="syncPluggyItem('${escapeJsAttr(item.id)}', { silent: false, syncMode: 'total', triggerUpdate: true, buttonEl: this })" style="touch-action: manipulation;" class="px-3 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-600 text-white text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm" title="Puxar absolutamente todo o histórico disponível na instituição">
                                 <i data-lucide="database" class="w-3.5 h-3.5 text-indigo-200"></i> Geral
                             </button>
-                            <button type="button" onclick="openPluggyConnect('${escapeHtml(item.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition" title="Atualizar credenciais">
+                            <button type="button" onclick="openPluggyConnect('${escapeJsAttr(item.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 text-[11px] font-bold transition" title="Atualizar credenciais">
                                 Reconectar
                             </button>
-                            <button type="button" onclick="removePluggyItem('${escapeHtml(item.id)}')" class="px-2 py-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] font-bold transition" title="Desvincular conexão">
+                            <button type="button" onclick="removePluggyItem('${escapeJsAttr(item.id)}')" class="px-2 py-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] font-bold transition" title="Desvincular conexão">
                                 ×
                             </button>
                         </div>
@@ -7150,10 +7162,10 @@ function openBankModal() {
                                 </div>
                             </div>
                             <div class="flex items-center gap-1">
-                                <button onclick="openEditBankModal('${escapeHtml(c.bankId)}') " class="p-2 text-slate-400 hover:text-[#FF2E4D] dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="Editar Cartão">
+                                <button onclick="openEditBankModal('${escapeJsAttr(c.bankId)}')" class="p-2 text-slate-400 hover:text-[#FF2E4D] dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="Editar Cartão">
                                     <i data-lucide="edit-3" class="w-4 h-4"></i>
                                 </button>
-                                <button onclick="removeCard('${escapeHtml(c.id)}')" class="p-2 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition" title="Excluir Cartão">
+                                <button onclick="removeCard('${escapeJsAttr(c.id)}')" class="p-2 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition" title="Excluir Cartão">
                                     <i data-lucide="trash-2" class="w-4 h-4"></i>
                                 </button>
                             </div>
@@ -7277,7 +7289,7 @@ function openBankModal() {
         function populateMonthSelect() {
             const sel = document.getElementById('tx-month');
             if (!sel) return;
-            sel.innerHTML = MONTHS.map(m => `<option value="${m.key}">${m.label}</option>`).join('');
+            sel.innerHTML = MONTHS.map(m => `<option value="${escapeHtml(m.key)}">${escapeHtml(m.label)}</option>`).join('');
         }
 
         function populateInstallmentDropdowns() {
@@ -10626,7 +10638,7 @@ function openBankModal() {
                             <span class="font-extrabold text-slate-800 dark:text-white text-xs">${escapeHtml(m.monthLabel)}${m.offset === 0 ? ' (Mês atual)' : ''}</span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-500/15 text-sky-600 dark:text-sky-300 whitespace-nowrap">+${formatBRL(m.totalAmount)}/mês</span>
                         </div>
-                        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug" title="${m.items.map(i => `${escapeHtml(i.name)} (${i.inst})`).join(', ')}">
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug" title="${m.items.map(i => `${escapeHtml(i.name)} (${escapeHtml(i.inst)})`).join(', ')}">
                             ${m.count} fim(ns): ${m.items.slice(0, 2).map(i => `${escapeHtml(i.name)} (${escapeHtml(i.inst)})`).join(', ')}${m.count > 2 ? ` e +${m.count - 2}` : ''}
                         </p>
                     </div>
@@ -11129,7 +11141,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     <div class="flex items-start sm:items-center gap-2.5 min-w-0 flex-1 ${isSharedItem ? '' : 'cursor-pointer'}" ${clickHandler}>
                         ${selectCheckboxHtml}
                         <div class="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${isInc ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300' : (isConsolidatedBill ? 'bg-rose-950/40 text-rose-300 border border-rose-800/30' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300')} text-base">
-                            ${isConsolidatedBill ? '💳' : (emoji || (isInc ? '+' : '-'))}
+                            ${isConsolidatedBill ? '💳' : (escapeHtml(emoji) || (isInc ? '+' : '-'))}
                         </div>
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -11492,19 +11504,19 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 const otherInstTotal = Number(otherInsts.reduce((a, b) => a + Number(b.amount || 0), 0).toFixed(2));
 
                 return `
-                    <div onclick="selectMonthByKey('${m.key}')" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl border ${isCur ? 'border-rose-500/60 bg-rose-950/20 ring-1 ring-rose-500/30' : 'border-white/5 bg-[#12131A]/60 hover:bg-[#181924]'} cursor-pointer transition text-xs">
+                    <div onclick="selectMonthByKey('${escapeJsAttr(m.key)}')" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl border ${isCur ? 'border-rose-500/60 bg-rose-950/20 ring-1 ring-rose-500/30' : 'border-white/5 bg-[#12131A]/60 hover:bg-[#181924]'} cursor-pointer transition text-xs">
                         <div class="flex items-center gap-2 w-full sm:w-28 flex-shrink-0">
-                            <span class="font-extrabold text-slate-800 dark:text-white">${m.label}</span>
+                            <span class="font-extrabold text-slate-800 dark:text-white">${escapeHtml(m.label)}</span>
                             ${isCur ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-[#FF2E4D] text-white font-extrabold uppercase shadow-sm">Atual</span>' : ''}
                         </div>
                         <div class="flex-1 sm:text-center flex flex-wrap items-center justify-start sm:justify-center gap-1.5">
                             ${cardBillsTotal > 0 ? `
-                                <span class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-950/40 border border-rose-800/30 text-rose-300 font-extrabold shadow-xs" title="Fatura de cartão prevista para ${m.label}">
+                                <span class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-950/40 border border-rose-800/30 text-rose-300 font-extrabold shadow-xs" title="Fatura de cartão prevista para ${escapeHtml(m.label)}">
                                     💳 Fatura: <strong>${formatBRL(cardBillsTotal)}</strong>
                                 </span>
                             ` : ''}
                             ${otherInstTotal > 0 ? `
-                                <span class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-slate-300 font-extrabold shadow-xs" title="Outras compras parceladas ativas em ${m.label}">
+                                <span class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-slate-300 font-extrabold shadow-xs" title="Outras compras parceladas ativas em ${escapeHtml(m.label)}">
                                     📦 Outras Parcelas: <strong>${formatBRL(otherInstTotal)}</strong>
                                 </span>
                             ` : ''}
@@ -11692,7 +11704,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 Valor no banco: <strong class="text-rose-400">${formatBRL(cand.amount)}</strong> (${diffLabel}) • Data: ${escapeHtml(cand.date)}
                             </p>
                         </div>
-                        <button type="button" onclick="selectReconciliationSuggestion('${escapeHtml(cand.fitid)}', ${cand.amount}, '${escapeHtml(cand.date)}')"
+                        <button type="button" onclick="selectReconciliationSuggestion('${escapeJsAttr(cand.fitid)}', ${Number(cand.amount) || 0}, '${escapeJsAttr(cand.date)}')"
                             class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${isSelected ? 'bg-emerald-600 text-white' : 'bg-[#FF2E4D] hover:bg-[#E61937] text-white'}">
                             ${isSelected ? '✓ Vinculado' : 'Vincular e usar valor real'}
                         </button>
@@ -11919,7 +11931,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 <span class="text-[10px] text-slate-400">Data no banco: ${escapeHtml(cand.date)} • ${escapeHtml(cand.bankName)}</span>
                             </div>
                         </div>
-                        <button type="button" onclick="confirmQuickPayReconciled('${escapeHtml(cand.fitid)}', ${cand.amount}, '${escapeHtml(cand.date)}')"
+                        <button type="button" onclick="confirmQuickPayReconciled('${escapeJsAttr(cand.fitid)}', ${Number(cand.amount) || 0}, '${escapeJsAttr(cand.date)}')"
                             class="w-full py-2 px-3 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white font-extrabold text-xs transition flex items-center justify-center gap-1.5 shadow">
                             <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i> ${isExp ? 'Quitar e Vincular ao Débito Real' : 'Receber e Vincular ao Crédito Real'} (${formatBRL(cand.amount)})
                         </button>
@@ -12596,7 +12608,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 <span class="text-[10px] text-slate-400">Data no banco: ${escapeHtml(cand.date)} • ${escapeHtml(cand.bankName)}</span>
                             </div>
                         </div>
-                        <button type="button" onclick="confirmBatchQuickPayReconciled('${escapeHtml(cand.fitid)}', ${cand.amount}, '${escapeHtml(cand.date)}')"
+                        <button type="button" onclick="confirmBatchQuickPayReconciled('${escapeJsAttr(cand.fitid)}', ${Number(cand.amount) || 0}, '${escapeJsAttr(cand.date)}')"
                             class="w-full py-2 px-3 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white font-extrabold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-rose-950/60">
                             <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i> Quitar todos e vincular a este débito (${formatBRL(cand.amount)})
                         </button>
@@ -12876,7 +12888,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                         ${Math.abs(diff) > 0.01 ? `<span class="text-amber-400 font-bold ml-1">(Diferença: ${formatBRL(diff)})</span>` : `<span class="text-emerald-400 font-bold ml-1">(✓ Bateu 100%)</span>`}
                                     </p>
                                 </div>
-                                <button type="button" onclick="undoReconciliationBatchByFitid('${escapeHtml(fitid)}')"
+                                <button type="button" onclick="undoReconciliationBatchByFitid('${escapeJsAttr(fitid)}')"
                                     class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-[11px] font-extrabold transition flex items-center gap-1.5 self-start sm:self-center">
                                     <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Desfazer Lote Inteiro
                                 </button>
@@ -14878,10 +14890,10 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 self-end sm:self-auto">
-                                <button type="button" onclick="respondFamilyInvite('${escapeHtml(inv.id)}', false)" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-rose-500/80 text-white text-xs font-bold transition">
+                                <button type="button" onclick="respondFamilyInvite('${escapeJsAttr(inv.id)}', false)" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-rose-500/80 text-white text-xs font-bold transition">
                                     Recusar
                                 </button>
-                                <button type="button" onclick="respondFamilyInvite('${escapeHtml(inv.id)}', true)" class="px-4 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold shadow transition">
+                                <button type="button" onclick="respondFamilyInvite('${escapeJsAttr(inv.id)}', true)" class="px-4 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold shadow transition">
                                     ✓ Aceitar Integração
                                 </button>
                             </div>
@@ -14909,7 +14921,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     buttonsEl.innerHTML = modes.map(m => {
                         const isActive = activeFamilyView === m.key;
                         return `
-                            <button type="button" onclick="setFamilyViewMode('${escapeHtml(m.key)}')"
+                            <button type="button" onclick="setFamilyViewMode('${escapeJsAttr(m.key)}')"
                                 class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
                                     isActive
                                         ? 'bg-[#FF2E4D] text-white shadow-sm'
@@ -14959,11 +14971,11 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 </div>
                                 <div class="flex items-center gap-2 self-end sm:self-auto">
                                     ${isIncomingPending ? `
-                                        <button type="button" onclick="respondFamilyInvite('${escapeHtml(link.id)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold">
+                                        <button type="button" onclick="respondFamilyInvite('${escapeJsAttr(link.id)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold">
                                             Aceitar
                                         </button>
                                     ` : ''}
-                                    <button type="button" onclick="removeFamilyLink('${escapeHtml(link.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-[11px] font-bold">
+                                    <button type="button" onclick="removeFamilyLink('${escapeJsAttr(link.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 text-[11px] font-bold">
                                         ${isAccepted ? 'Desconectar' : 'Cancelar'}
                                     </button>
                                 </div>
@@ -16689,12 +16701,15 @@ async function queryGeminiApi(systemInstruction, userPromptText, options = {}) {
         }
     }
 
-    // 4. Contingência via Proxy Serverless (/api/gemini) enviando a chave BYOK do usuário
+    // 4. Contingência via Proxy Serverless (/api/gemini) enviando a chave BYOK do usuário + JWT de sessão
     try {
+        const authHeaders = (typeof getAuthHeaders === 'function')
+            ? await getAuthHeaders(true)
+            : { 'Content-Type': 'application/json' };
         const proxyResp = await fetch('/api/gemini', {
             method: 'POST',
             headers: {
-                'Content-Type': 'application/json',
+                ...authHeaders,
                 'x-gemini-key': userApiKey
             },
             body: JSON.stringify({
@@ -17022,7 +17037,7 @@ function renderInteractiveAiSimulationResult(simData, contextData) {
                     <i data-lucide="key-round" class="w-4 h-4"></i>
                 </div>
                 <div>
-                    <strong class="block text-rose-600 dark:text-rose-400">Aviso de Autenticação da Chave Gemini (Status ${window.lastGeminiError.status || 400}):</strong>
+                    <strong class="block text-rose-600 dark:text-rose-400">Aviso de Autenticação da Chave Gemini (Status ${Number(window.lastGeminiError.status) || 400}):</strong>
                     <span>${escapeHtml(window.lastGeminiError.message || 'Verifique sua chave de API nas configurações.')} <em>(Exibindo pré-cálculo matemático local abaixo)</em></span>
                 </div>
             </div>
@@ -17039,7 +17054,7 @@ function renderInteractiveAiSimulationResult(simData, contextData) {
                 <div class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-500 flex items-center justify-center flex-shrink-0">
                     <i data-lucide="calendar-check" class="w-4 h-4"></i>
                 </div>
-                <span><strong>Fatura Fechada (Melhor Data):</strong> Compra dia ${cardInfo.purchaseDay} (fechamento dia ${cardInfo.closingDay}). A 1ª parcela só virá na fatura de <strong>${cardInfo.firstBillMonthLabel}</strong>! Desembolso em ${ctx.currentMonthLabel}: <strong>R$ 0,00</strong>.</span>
+                <span><strong>Fatura Fechada (Melhor Data):</strong> Compra dia ${Number(cardInfo.purchaseDay) || 1} (fechamento dia ${Number(cardInfo.closingDay) || 1}). A 1ª parcela só virá na fatura de <strong>${escapeHtml(cardInfo.firstBillMonthLabel || '')}</strong>! Desembolso em ${escapeHtml(ctx.currentMonthLabel || '')}: <strong>R$ 0,00</strong>.</span>
             </div>
             <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-[10px] font-extrabold uppercase whitespace-nowrap text-amber-700 dark:text-amber-300">Virada Ativa</span>
         </div>
@@ -17150,7 +17165,7 @@ function renderInteractiveAiSimulationResult(simData, contextData) {
                             <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-8000/15 text-rose-400 border border-rose-500/50/30">${escapeHtml(cSim.statusTag || 'Parcelado')}</span>
                         </div>
                         <div class="space-y-1">
-                            <div class="text-[11px] text-slate-500 dark:text-slate-400">${cSim.parcelas || contextData.installmentsCount}x de:</div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400">${Number(cSim.parcelas || contextData.installmentsCount || 1)}x de:</div>
                             <div class="text-base font-black text-slate-900 dark:text-white">${formatSimMoney(cSim.valorParcela || (contextData.installmentTotal / contextData.installmentsCount))}</div>
                         </div>
                         <div class="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] space-y-1">
@@ -17160,7 +17175,7 @@ function renderInteractiveAiSimulationResult(simData, contextData) {
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-slate-500 dark:text-slate-400">Juros Totais:</span>
-                                <span class="font-bold ${(cSim.jurosReais || 0) > 0 ? 'text-amber-500' : 'text-emerald-500'}">${(cSim.jurosReais || 0) > 0 ? `+${formatSimMoney(cSim.jurosReais)} (${cSim.jurosPercentual}%)` : 'Sem juros'}</span>
+                                <span class="font-bold ${(cSim.jurosReais || 0) > 0 ? 'text-amber-500' : 'text-emerald-500'}">${(cSim.jurosReais || 0) > 0 ? `+${formatSimMoney(cSim.jurosReais)} (${escapeHtml(String(cSim.jurosPercentual ?? 0))}%)` : 'Sem juros'}</span>
                             </div>
                         </div>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-tight pt-1">${escapeHtml(cSim.observacao || '')}</p>

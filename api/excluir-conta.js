@@ -1,3 +1,4 @@
+const { applySecureCors } = require('./_security');
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
 
@@ -7,8 +8,15 @@ const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJz
  * do usuário autenticado via Service Role Key no servidor (Conformidade LGPD & OWASP).
  */
 module.exports = async function handler(req, res) {
+    const cors = applySecureCors(req, res, {
+        methods: 'POST,OPTIONS',
+        headers: 'Content-Type, Authorization, X-Requested-With'
+    });
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        return res.status(cors.allowed ? 200 : 403).end();
+    }
+    if (!cors.allowed) {
+        return res.status(403).json({ erro: 'Origem não autorizada' });
     }
     if (req.method !== 'POST') {
         return res.status(405).json({ erro: 'Método não permitido' });
