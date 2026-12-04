@@ -32,12 +32,12 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa e SRI -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261203_v27"></script>
+    <script src="js/icons.js?v=20261204_v28"></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261203_v27">
+    <link rel="stylesheet" href="css/style.css?v=20261204_v28">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -2158,19 +2158,27 @@
                 <p id="quick-pay-bank-hint" class="text-[11px] text-slate-500 dark:text-slate-400 font-medium"></p>
             </div>
 
-            <!-- Seção de Sugestões do Extrato Pluggy -->
+            <!-- Seção de Sugestões do Extrato Pluggy (Suporta Seleção Múltipla 1:M) -->
             <div id="quick-pay-suggestions-section" class="hidden space-y-2">
-                <div class="flex items-center justify-between">
-                    <span id="quick-pay-suggestions-title" class="text-xs font-extrabold text-rose-950 dark:text-rose-300 flex items-center gap-1.5">
-                        <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i> Movimentações compatíveis no extrato
+                <div class="flex items-center justify-between gap-2">
+                    <span id="quick-pay-suggestions-title" class="text-xs font-extrabold text-slate-800 dark:text-rose-300 flex items-center gap-1.5">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i> Selecione 1 ou mais pagamentos do extrato
                     </span>
-                    <span id="quick-pay-tolerance-badge" class="text-[10px] font-bold text-slate-400">Margem inteligente</span>
+                    <span id="quick-pay-tolerance-badge" class="text-[10px] font-bold text-slate-400 whitespace-nowrap">Extrato Bancário</span>
                 </div>
-                <div id="quick-pay-suggestions-list" class="space-y-2 max-h-48 overflow-y-auto"></div>
+                <div id="quick-pay-stmt-search-wrap" class="hidden">
+                    <input type="text" id="quick-pay-stmt-search" oninput="onQuickPayStmtSearchInput(this.value)" placeholder="Filtrar no extrato por Pix, nome ou valor..." class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90 text-xs font-medium text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF2E4D]">
+                </div>
+                <div id="quick-pay-suggestions-list" class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5"></div>
+                <div id="quick-pay-multi-summary" class="hidden p-3 rounded-2xl bg-rose-50/80 dark:bg-rose-950/35 border border-rose-300 dark:border-rose-500/40 space-y-2">
+                </div>
             </div>
 
             <!-- Botões de Ação -->
             <div class="pt-2 space-y-2">
+                <button type="button" id="btn-quick-pay-confirm-reconciled" onclick="confirmQuickPaySelectedStatements()" class="hidden w-full py-3 bg-[#FF2E4D] hover:bg-[#E61937] text-white font-extrabold rounded-xl text-xs sm:text-sm shadow-lg shadow-rose-950/50 transition flex items-center justify-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i> <span id="quick-pay-reconciled-btn-label">Quitar e Vincular Selecionados</span>
+                </button>
                 <button type="button" id="btn-quick-pay-confirm-orig" onclick="confirmQuickPayOriginal()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs sm:text-sm shadow transition flex items-center justify-center gap-2">
                     <i data-lucide="check" class="w-4 h-4"></i> Confirmar Débito no valor de R$ <span id="quick-pay-btn-amount">0,00</span>
                 </button>
@@ -2394,19 +2402,27 @@
                 <p id="batch-quick-pay-bank-hint" class="text-[11px] text-slate-400"></p>
             </div>
 
-            <!-- Seção de Sugestões do Extrato Pluggy para o Valor Total -->
+            <!-- Seção de Sugestões do Extrato Pluggy (Suporta Seleção Múltipla N:M) -->
             <div id="batch-quick-pay-suggestions-section" class="space-y-2">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-extrabold text-rose-300 flex items-center gap-1.5">
-                        <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i> Débitos compatíveis com a soma:
+                <div class="flex items-center justify-between gap-2">
+                    <span id="batch-quick-pay-suggestions-title" class="text-xs font-extrabold text-rose-300 flex items-center gap-1.5">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i> Selecione 1 ou mais pagamentos no extrato:
                     </span>
-                    <span id="batch-quick-pay-tolerance-badge" class="text-[10px] font-bold text-slate-400">Extrato Bancário</span>
+                    <span id="batch-quick-pay-tolerance-badge" class="text-[10px] font-bold text-slate-400 whitespace-nowrap">Extrato Bancário</span>
                 </div>
-                <div id="batch-quick-pay-suggestions-list" class="space-y-2 max-h-48 overflow-y-auto"></div>
+                <div id="batch-quick-pay-stmt-search-wrap" class="hidden">
+                    <input type="text" id="batch-quick-pay-stmt-search" oninput="onBatchQuickPayStmtSearchInput(this.value)" placeholder="Filtrar no extrato por Pix, nome ou valor..." class="w-full px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/90 text-xs font-medium text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#FF2E4D]">
+                </div>
+                <div id="batch-quick-pay-suggestions-list" class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5"></div>
+                <div id="batch-quick-pay-multi-summary" class="hidden p-3 rounded-2xl bg-rose-950/35 border border-rose-500/40 space-y-2">
+                </div>
             </div>
 
             <!-- Botões de Ação -->
             <div class="pt-2 space-y-2">
+                <button type="button" id="btn-batch-quick-pay-confirm-reconciled" onclick="confirmBatchQuickPaySelectedStatements()" class="hidden w-full py-3 bg-[#FF2E4D] hover:bg-[#E61937] text-white font-extrabold rounded-xl text-xs sm:text-sm shadow-lg shadow-rose-950/60 transition flex items-center justify-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i> <span id="batch-quick-pay-reconciled-btn-label">Quitar e Vincular Pagamentos Selecionados</span>
+                </button>
                 <button type="button" id="btn-batch-quick-pay-confirm-orig" onclick="confirmBatchQuickPayOriginal()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs sm:text-sm shadow transition flex items-center justify-center gap-2">
                     <i data-lucide="check" class="w-4 h-4"></i> Confirmar Baixa em Lote sem Vínculo (<span id="batch-quick-pay-btn-amount">R$ 0,00</span>)
                 </button>
@@ -3204,8 +3220,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261203_v27"></script>
-    <script src="js/bootstrap.js?v=20261203_v27"></script>
+    <script src="js/finance-core.js?v=20261204_v28"></script>
+    <script src="js/bootstrap.js?v=20261204_v28"></script>
 
 </body>
 </html>

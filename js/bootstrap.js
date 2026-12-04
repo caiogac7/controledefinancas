@@ -64,9 +64,9 @@
     }
 
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
+    const APP_CACHE_VERSION = '20261204_v28_multi_stmt_reconcile';
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
-        const APP_CACHE_VERSION = '20261203_v27_scope_and_batch_fix';
         if (lastAppVer !== APP_CACHE_VERSION) {
             for (let i = localStorage.length - 1; i >= 0; i--) {
                 const k = localStorage.key(i);
@@ -78,16 +78,24 @@
         }
     } catch (_) {}
 
-    // 3. Carrega o app principal e em seguida o módulo do Consultor IA com bust de cache
-    const script = document.createElement('script');
-    script.defer = true;
-    const APP_CACHE_VERSION = '20261203_v27_scope_and_batch_fix';
-    script.src = `js/app.js?v=${APP_CACHE_VERSION}`;
-    script.onload = () => {
-        const aiScript = document.createElement('script');
-        aiScript.defer = true;
-        aiScript.src = `js/ai-advisor.js?v=${APP_CACHE_VERSION}`;
-        document.body.appendChild(aiScript);
-    };
-    document.body.appendChild(script);
+    // 3. Carrega os módulos na ordem determinística: ui-dialogs-tour.js -> app.js -> ai-advisor.js
+    function loadAppMainAndAdvisor() {
+        const script = document.createElement('script');
+        script.defer = true;
+        script.src = `js/app.js?v=${APP_CACHE_VERSION}`;
+        script.onload = () => {
+            const aiScript = document.createElement('script');
+            aiScript.defer = true;
+            aiScript.src = `js/ai-advisor.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(aiScript);
+        };
+        document.body.appendChild(script);
+    }
+
+    const uiDialogsScript = document.createElement('script');
+    uiDialogsScript.defer = true;
+    uiDialogsScript.src = `js/ui-dialogs-tour.js?v=${APP_CACHE_VERSION}`;
+    uiDialogsScript.onload = loadAppMainAndAdvisor;
+    uiDialogsScript.onerror = loadAppMainAndAdvisor;
+    document.body.appendChild(uiDialogsScript);
 })();

@@ -258,3 +258,53 @@ test('Pagamentos parciais de fatura feitos em conta corrente são abatidos corre
     assert.equal(decBill.pending_amount, 666.09);
     assert.equal(decBill.status, 'OPEN');
 });
+
+test('Conciliação multi-pagamento (1:M e N:M) soma débitos do extrato, deduplica fitids e faz rateio proporcional exato', () => {
+    assert.deepEqual(
+        FinanCore.parseReconciledFitids(' pluggy_1 , pluggy_2,pluggy_1 , , pluggy_3 '),
+        ['pluggy_1', 'pluggy_2', 'pluggy_3']
+    );
+    assert.equal(
+        FinanCore.serializeReconciledFitids(['pluggy_a', 'pluggy_b', 'pluggy_a']),
+        'pluggy_a,pluggy_b'
+    );
+
+    // Caso 1:M -> 1 conta conjunta ("Internet e Spotify" R$ 175,00) paga via 2 Pix separados (R$ 153,10 + R$ 21,90)
+    const singleToMulti = FinanCore.computeMultiStatementReconciliation({
+        plannedTransactions: [{ id: 10, amount: 175 }],
+        selectedStatements: [
+            { fitid: 'pix_net', amount: 153.10, date: '2026-12-04' },
+            { fitid: 'pix_spotify', amount: 21.90, date: '2026-12-05' }
+        ]
+    });
+    assert.equal(singleToMulti.fitidKey, 'pix_net,pix_spotify');
+    assert.equal(singleToMulti.statementCount, 2);
+    assert.equal(singleToMulti.statementTotal, 175);
+    assert.equal(singleToMulti.diff, 0);
+    assert.equal(singleToMulti.shouldProRate, false);
+    assert.equal(singleToMulti.latestDate, '2026-12-05');
+    assert.equal(singleToMulti.allocations[0].reconciledAmount, 175);
+
+    // Caso N:M -> 2 títulos ("Aluguel" R$ 750 + "Internet e Spotify" R$ 175 = R$ 925) contra 3 Pix no extrato somando R$ 900 (desconto de R$ 25)
+    const batchToMulti = FinanCore.computeMultiStatementReconciliation({
+        plannedTransactions: [
+            { id: 1, amount: 750 },
+            { id: 2, amount: 175 }
+        ],
+        selectedStatements: [
+            { fitid: 'pix_aluguel', amount: 725, date: '2026-12-03' },
+            { fitid: 'pix_internet', amount: 150, date: '2026-12-05' },
+            { fitid: 'pix_spotify', amount: 25, date: '2026-12-04' },
+            { fitid: 'pix_spotify', amount: 25, date: '2026-12-04' } // duplicata ignorada
+        ]
+    });
+    assert.equal(batchToMulti.fitidKey, 'pix_aluguel,pix_internet,pix_spotify');
+    assert.equal(batchToMulti.statementCount, 3);
+    assert.equal(batchToMulti.statementTotal, 900);
+    assert.equal(batchToMulti.plannedTotal, 925);
+    assert.equal(batchToMulti.diff, -25);
+    assert.equal(batchToMulti.shouldProRate, true);
+    assert.equal(batchToMulti.latestDate, '2026-12-05');
+    const sumAllocated = Number(batchToMulti.allocations.reduce((a, x) => a + x.reconciledAmount, 0).toFixed(2));
+    assert.equal(sumAllocated, 900);
+});

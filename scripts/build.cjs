@@ -73,6 +73,7 @@ function runBuild() {
     // 3. Minificar todos os módulos JS do front-end
     const jsEntries = [
         'js/app.js',
+        'js/ui-dialogs-tour.js',
         'js/ai-advisor.js',
         'js/bootstrap.js',
         'js/finance-core.js',

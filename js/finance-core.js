@@ -430,6 +430,116 @@
         });
     }
 
+    /**
+     * Extrai lista deduplicada de identificadores de extrato (fitids) a partir de string separada por vírgula ou array.
+     */
+    function parseReconciledFitids(rawFitid) {
+        if (!rawFitid) return [];
+        const list = Array.isArray(rawFitid)
+            ? rawFitid
+            : String(rawFitid).split(',');
+        const seen = new Set();
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const clean = String(list[i] || '').trim();
+            if (clean && !seen.has(clean)) {
+                seen.add(clean);
+                out.push(clean);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Serializa um ou múltiplos fitids de extrato em chave única determinística separada por vírgula.
+     */
+    function serializeReconciledFitids(fitids) {
+        return parseReconciledFitids(fitids).join(',');
+    }
+
+    /**
+     * Calcula a conciliação N:M (1 ou vários títulos planejados contra 1 ou vários pagamentos do extrato bancário),
+     * retornando a soma real do extrato, diferença, data mais recente e rateio proporcional exato aos centavos.
+     */
+    function computeMultiStatementReconciliation(params = {}) {
+        const plannedList = Array.isArray(params.plannedTransactions) ? params.plannedTransactions : [];
+        const rawStmts = Array.isArray(params.selectedStatements) ? params.selectedStatements : [];
+
+        const uniqueStmts = [];
+        const seenFits = new Set();
+        for (let i = 0; i < rawStmts.length; i++) {
+            const st = rawStmts[i];
+            if (!st) continue;
+            const fit = String(st.fitid || '').trim();
+            if (!fit || seenFits.has(fit)) continue;
+            seenFits.add(fit);
+            uniqueStmts.push({
+                fitid: fit,
+                amount: round2(Math.abs(Number(st.amount || 0))),
+                date: String(st.date || '').slice(0, 10)
+            });
+        }
+
+        const fitids = uniqueStmts.map(s => s.fitid);
+        const fitidKey = fitids.join(',');
+        const statementTotal = round2(uniqueStmts.reduce((acc, s) => acc + s.amount, 0));
+
+        let latestDate = '';
+        for (let i = 0; i < uniqueStmts.length; i++) {
+            const d = uniqueStmts[i].date;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(d) && (!latestDate || d > latestDate)) {
+                latestDate = d;
+            }
+        }
+
+        let plannedTotal = 0;
+        const normalizedPlanned = plannedList.map(t => {
+            const hasOrig = typeof t?.originalAmount === 'number' && Number.isFinite(t.originalAmount) && t.originalAmount > 0;
+            const orig = round2(hasOrig ? t.originalAmount : Math.abs(Number(t?.amount || 0)));
+            plannedTotal = round2(plannedTotal + orig);
+            return {
+                id: t?.id,
+                originalAmount: orig
+            };
+        });
+
+        const diff = round2(statementTotal - plannedTotal);
+        const shouldProRate = Boolean(statementTotal > 0 && plannedTotal > 0 && Math.abs(diff) > 0.05);
+
+        let allocatedSoFar = 0;
+        const allocations = normalizedPlanned.map((item, idx) => {
+            let reconciledAmount = item.originalAmount;
+            if (shouldProRate) {
+                if (idx === normalizedPlanned.length - 1) {
+                    reconciledAmount = round2(statementTotal - allocatedSoFar);
+                } else {
+                    const proportion = item.originalAmount / plannedTotal;
+                    reconciledAmount = round2(statementTotal * proportion);
+                    allocatedSoFar = round2(allocatedSoFar + reconciledAmount);
+                }
+            } else if (normalizedPlanned.length === 1 && statementTotal > 0) {
+                reconciledAmount = statementTotal;
+            }
+            return {
+                id: item.id,
+                originalAmount: item.originalAmount,
+                reconciledAmount
+            };
+        });
+
+        return {
+            fitids,
+            fitidKey,
+            statementCount: uniqueStmts.length,
+            statementTotal,
+            plannedTotal,
+            diff,
+            shouldProRate,
+            latestDate,
+            allocations
+        };
+    }
+
     return {
         round2,
         normalizeCategoryLabel,
@@ -439,6 +549,9 @@
         computeMonthOperationalForecast,
         computeCardLimitMetrics,
         summarizeInstallmentsForMonth,
-        filterDashboardTransactions
+        filterDashboardTransactions,
+        parseReconciledFitids,
+        serializeReconciledFitids,
+        computeMultiStatementReconciliation
     };
 }));
