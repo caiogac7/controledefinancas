@@ -64,7 +64,7 @@
     }
 
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
-    const APP_CACHE_VERSION = '20261205_v35_clean_tx_filters';
+    const APP_CACHE_VERSION = '20261205_v36_cashflow_donut_overview';
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
         if (lastAppVer !== APP_CACHE_VERSION) {
@@ -78,12 +78,22 @@
         }
     } catch (_) {}
 
-    // 3. Carrega os módulos na ordem determinística: ui-dialogs-tour.js -> app.js -> ai-advisor.js
+    // 3. Carrega os módulos na ordem determinística: ui-dialogs-tour.js -> app.js -> (cashflow-overview.js + ai-advisor.js)
     function loadAppMainAndAdvisor() {
         const script = document.createElement('script');
         script.defer = true;
         script.src = `js/app.js?v=${APP_CACHE_VERSION}`;
         script.onload = () => {
+            const cfScript = document.createElement('script');
+            cfScript.defer = true;
+            cfScript.src = `js/cashflow-overview.js?v=${APP_CACHE_VERSION}`;
+            cfScript.onload = () => {
+                if (typeof window.renderAll === 'function') {
+                    try { window.renderAll({ isMonthSwitch: false }); } catch (_) {}
+                }
+            };
+            document.body.appendChild(cfScript);
+
             const aiScript = document.createElement('script');
             aiScript.defer = true;
             aiScript.src = `js/ai-advisor.js?v=${APP_CACHE_VERSION}`;

@@ -2970,7 +2970,7 @@
                             : (hasOpenBalanceNextCycle ? 'Fatura em processamento' : 'Sem pendências'));
 
                     creditCardsHtml.push(`
-                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-0">
+                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0 snap-start">
                             <div class="flex items-start justify-between gap-1.5 pb-1">
                                 <div class="flex items-center gap-2 min-w-0">
                                     <div class="pluggy-chip" title="Cartão Inteligente"></div>
@@ -3060,7 +3060,7 @@
                     : `Pendente: ${formatBRL(metrics.pendingExpenseMonth)}`;
 
                 cashBanksHtml.push(`
-                    <div ${clickHandler} class="pluggy-bank-card p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-0">
+                    <div ${clickHandler} class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0 snap-start">
                         <div class="flex items-start justify-between gap-1.5 pb-1">
                             <div class="flex items-center gap-1.5 min-w-0">
                                 <span class="text-base sm:text-lg flex-shrink-0">${escapeHtml(b.emoji || '🏦')}</span>
@@ -9445,6 +9445,9 @@ function openBankModal() {
             }
 
             renderCategories(summary.expenses, summary.totalExpense);
+            if (typeof window.renderHomeCashflowOverview === 'function') {
+                window.renderHomeCashflowOverview(operationalMonthTxs, currentMonth.key);
+            }
             renderTransactionsList(operationalMonthTxs);
         }
 

@@ -74,6 +74,7 @@ function runBuild() {
     const jsEntries = [
         'js/app.js',
         'js/ui-dialogs-tour.js',
+        'js/cashflow-overview.js',
         'js/ai-advisor.js',
         'js/bootstrap.js',
         'js/finance-core.js',

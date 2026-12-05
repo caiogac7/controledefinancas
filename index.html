@@ -33,12 +33,13 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v35" defer></script>
+    <script src="js/icons.js?v=20261205_v36" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v35">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v36">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -398,6 +399,83 @@
                         </div>
                     </div>
 
+                    <!-- VISÃO VISUAL DE FLUXO DE CAIXA (COMPARATIVO + DONUT CHART + CATEGORIAS) -->
+                    <div id="home-cashflow-visual-section" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                        <!-- 1. Card Superior: Resumo Comparativo (Receitas vs. Despesas) -->
+                        <div class="lg:col-span-5 pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between gap-4">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+                                    <h3 class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">Fluxo Comparativo</h3>
+                                </div>
+                                <span id="cf-trend-badge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-800 text-slate-300 border border-white/10">Fluxo mensal consolidado</span>
+                            </div>
+
+                            <div class="grid grid-cols-12 items-end gap-4">
+                                <!-- Esquerda: Duas barras verticais arredondadas -->
+                                <div class="col-span-5 flex items-end justify-center gap-4 h-32 px-2 py-2 rounded-2xl bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/5">
+                                    <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                                        <div class="w-7 sm:w-8 flex-1 rounded-full bg-slate-200 dark:bg-slate-800/90 p-1 flex items-end overflow-hidden">
+                                            <div id="cf-bar-income" class="w-full rounded-full bg-gradient-to-t from-emerald-600 to-emerald-400 transition-all duration-500" style="height: 50%"></div>
+                                        </div>
+                                        <span class="text-[10px] font-bold text-emerald-400">Rec</span>
+                                    </div>
+                                    <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                                        <div class="w-7 sm:w-8 flex-1 rounded-full bg-slate-200 dark:bg-slate-800/90 p-1 flex items-end overflow-hidden">
+                                            <div id="cf-bar-expense" class="w-full rounded-full bg-gradient-to-t from-[#D31D38] to-[#FF5C77] transition-all duration-500" style="height: 50%"></div>
+                                        </div>
+                                        <span class="text-[10px] font-bold text-rose-400">Desp</span>
+                                    </div>
+                                </div>
+
+                                <!-- Direita: 3 linhas alinhadas à direita -->
+                                <div class="col-span-7 space-y-2.5 text-right">
+                                    <div>
+                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Receitas</span>
+                                        <strong id="cf-sum-income" class="text-sm sm:text-base font-extrabold text-emerald-400 tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                                    </div>
+                                    <div>
+                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Despesas</span>
+                                        <strong id="cf-sum-expense" class="text-sm sm:text-base font-extrabold text-[#FF5C77] tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                                    </div>
+                                    <div class="pt-2 border-t border-slate-200/70 dark:border-white/10">
+                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Balanço</span>
+                                        <strong id="cf-sum-balance" class="text-sm sm:text-base font-black text-white tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2 & 3. Seletor + Gráfico de Rosca + Lista Detalhada por Categoria -->
+                        <div class="lg:col-span-7 pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <h3 id="cf-cat-title" class="text-sm font-extrabold text-slate-800 dark:text-white leading-tight">Despesas por categoria</h3>
+                                    <p class="text-[11px] text-slate-400">Visão detalhada do seu fluxo de caixa</p>
+                                </div>
+                                <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/70 dark:border-white/10 flex-shrink-0">
+                                    <button type="button" id="cf-mode-expense" onclick="setCashflowOverviewMode('expense')" class="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#D31D38] text-white shadow-sm transition">
+                                        Despesas
+                                    </button>
+                                    <button type="button" id="cf-mode-income" onclick="setCashflowOverviewMode('income')" class="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 transition">
+                                        Receitas
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-12 items-center gap-4">
+                                <div id="cf-donut-wrap" class="sm:col-span-5 relative w-44 h-44 sm:w-48 sm:h-48 mx-auto flex-shrink-0">
+                                    <canvas id="home-cashflow-donut-canvas"></canvas>
+                                    <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
+                                        <span id="cf-donut-center-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400">TOTAL GASTO</span>
+                                        <strong id="cf-donut-center-value" class="text-sm sm:text-base font-black text-slate-800 dark:text-white tabular-nums mt-0.5 leading-tight">R$ 0,00</strong>
+                                    </div>
+                                </div>
+                                <div id="cf-category-accordion-list" class="sm:col-span-7 space-y-2 max-h-64 overflow-y-auto pr-0.5"></div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- TOPO 2: CONTAS BANCÁRIAS (SALDOS LÍQUIDOS + DROPDOWN DE AÇÕES) -->
                     <div class="space-y-4">
                         <div class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm">
@@ -428,7 +506,7 @@
                                     </details>
                                 </div>
                             </div>
-                            <div id="dashboard-bank-balances" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+                            <div id="dashboard-bank-balances" class="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 no-scrollbar sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-3.5"></div>
                         </div>
 
                         <!-- MEIO: SEÇÃO DEDICADA DE CARTÕES DE CRÉDITO (FATURAS ATUAIS E LIMITES DISPONÍVEIS) -->
@@ -468,7 +546,7 @@
                                 <div id="cards-invoice-breakdown" class="hidden pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
                             </div>
 
-                            <div id="dashboard-credit-cards-balances" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+                            <div id="dashboard-credit-cards-balances" class="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 no-scrollbar sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-3.5"></div>
                         </div>
                     </div>
 
@@ -3334,8 +3412,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v35"></script>
-    <script src="js/bootstrap.js?v=20261205_v35"></script>
+    <script src="js/finance-core.js?v=20261205_v36"></script>
+    <script src="js/bootstrap.js?v=20261205_v36"></script>
 
 </body>
 </html>
