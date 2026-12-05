@@ -78,6 +78,7 @@ function runBuild() {
         'js/ai-advisor.js',
         'js/budgets.js',
         'js/reports-export.js',
+        'js/balance-projection.js',
         'js/bootstrap.js',
         'js/finance-core.js',
         'js/icons.js'

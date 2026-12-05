@@ -108,6 +108,11 @@
             exportScript.defer = true;
             exportScript.src = `js/reports-export.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(exportScript);
+
+            const projScript = document.createElement('script');
+            projScript.defer = true;
+            projScript.src = `js/balance-projection.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(projScript);
         };
         document.body.appendChild(script);
     }

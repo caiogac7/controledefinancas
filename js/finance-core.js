@@ -767,6 +767,167 @@
         };
     }
 
+    /**
+     * Projeta a evolução diária do saldo ao longo de um mês:
+     * - Dias <= hoje (cutoffDay): movimentações realizadas (pagas / recebidas + ajustes).
+     * - Dias > hoje: faturas a vencer, parcelas, recorrentes fixas e demais pendências.
+     */
+    function projectDailyBalance(transactions = [], banks = [], month = '2026-12', options = {}) {
+        const list = Array.isArray(transactions) ? transactions : [];
+        const bankList = Array.isArray(banks) ? banks : [];
+        const mKey = /^\d{4}-\d{2}$/.test(String(month || '')) ? String(month) : '2026-12';
+        const [yearStr, monthStr] = mKey.split('-');
+        const yearNum = Number(yearStr);
+        const monthNum = Number(monthStr);
+        const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+
+        const refDateRaw = String(options.referenceDate || options.todayKey || '');
+        const refMatch = refDateRaw.match(/^(\d{4}-\d{2})-(\d{2})$/);
+        const refMonth = refMatch ? refMatch[1] : mKey;
+        const refDay = refMatch ? Number(refMatch[2]) : daysInMonth;
+
+        let cutoffDay = daysInMonth;
+        if (mKey === refMonth) cutoffDay = Math.max(0, Math.min(daysInMonth, refDay));
+        else if (mKey > refMonth) cutoffDay = 0;
+
+        const creditIds = new Set();
+        const activeCashIds = new Set();
+        bankList.forEach(b => {
+            if (!b) return;
+            const idStr = String(b.id);
+            const isCredit = String(b.type || '').toUpperCase() === 'CREDIT' || idStr.startsWith('card_');
+            if (isCredit) {
+                creditIds.add(idStr);
+                return;
+            }
+            const included = b.includeInTotal !== false && b.include_in_total !== false;
+            if (included) activeCashIds.add(idStr);
+        });
+
+        const hasCashFilter = activeCashIds.size > 0;
+        let carryIn = 0;
+        const dailyInitialDelta = new Array(daysInMonth + 1).fill(0);
+
+        bankList.forEach(b => {
+            if (!b || creditIds.has(String(b.id))) return;
+            if (hasCashFilter && !activeCashIds.has(String(b.id))) return;
+            const initBal = Number(b.initialBalance ?? b.initial_balance ?? 0);
+            if (!Number.isFinite(initBal) || initBal === 0) return;
+            const initDate = String(b.initialBalanceDate ?? b.initial_balance_date ?? '').slice(0, 10);
+            const initMonth = initDate.slice(0, 7);
+            if (!initMonth || initMonth < mKey) {
+                carryIn += initBal;
+            } else if (initMonth === mKey) {
+                const initDay = Math.max(1, Math.min(daysInMonth, parseInt(initDate.slice(8, 10), 10) || 1));
+                dailyInitialDelta[initDay] += initBal;
+            }
+        });
+
+        const realizedDelta = new Array(daysInMonth + 1).fill(0);
+        const projectedDelta = new Array(daysInMonth + 1).fill(0);
+
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (!t || !t.month) continue;
+            const txMonth = String(t.month);
+            const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_'));
+            const bankStr = String(t.bankId || t.bank_id || 'bank_geral');
+
+            // Ignora compras individuais em cartão de crédito (não duplicar com a fatura consolidada)
+            if (!isBill && creditIds.has(bankStr)) continue;
+            // Se não for fatura, respeita o filtro das contas ativas
+            if (!isBill && hasCashFilter && bankStr !== 'bank_geral' && !activeCashIds.has(bankStr)) continue;
+
+            const isIncome = t.type === 'income';
+            const sign = isIncome ? 1 : -1;
+
+            if (isBill) {
+                const tot = Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0);
+                let paid = Math.min(tot, Math.max(0, Number(t.paid_amount ?? t.paidAmount ?? (t.paid ? tot : 0))));
+                let pend = Math.max(0, Number(t.pending_amount ?? t.pendingAmount ?? (tot - paid)));
+                if (paid > 0 && pend <= 0.05) {
+                    pend = 0;
+                    paid = tot;
+                }
+                if (txMonth < mKey) {
+                    if (paid > 0) carryIn += sign * paid;
+                    if (pend > 0 && txMonth >= refMonth) carryIn += sign * pend;
+                    continue;
+                }
+                if (txMonth === mKey) {
+                    const d = Math.max(1, Math.min(daysInMonth, Number(t.day || 1)));
+                    if (paid > 0) realizedDelta[Math.min(d, Math.max(1, cutoffDay))] += sign * paid;
+                    if (pend > 0) projectedDelta[d > cutoffDay ? d : Math.min(daysInMonth, cutoffDay + 1)] += sign * pend;
+                }
+                continue;
+            }
+
+            const amt = Math.max(0, Number(t.amount || 0));
+            const isPaid = Boolean(t.paid);
+
+            if (txMonth < mKey) {
+                if (isPaid) {
+                    carryIn += sign * amt;
+                } else if (txMonth >= refMonth && mKey > refMonth) {
+                    // Virada de mês: pendentes do mês anterior em curso impactam o saldo inicial projetado do mês seguinte
+                    carryIn += sign * amt;
+                }
+                continue;
+            }
+
+            if (txMonth === mKey) {
+                const d = Math.max(1, Math.min(daysInMonth, Number(t.day || 1)));
+                if (isPaid) {
+                    const targetDay = cutoffDay > 0 ? Math.min(d, cutoffDay) : d;
+                    realizedDelta[targetDay] += sign * amt;
+                } else {
+                    const targetDay = d > cutoffDay ? d : Math.min(daysInMonth, cutoffDay + 1);
+                    projectedDelta[targetDay] += sign * amt;
+                }
+            }
+        }
+
+        carryIn = round2(carryIn);
+        let running = carryIn;
+        let minBalance = carryIn;
+        let minDay = 1;
+        const points = [];
+
+        for (let d = 1; d <= daysInMonth; d++) {
+            const delta = d <= cutoffDay
+                ? round2(dailyInitialDelta[d] + realizedDelta[d])
+                : round2(dailyInitialDelta[d] + realizedDelta[d] + projectedDelta[d]);
+            running = round2(running + delta);
+
+            if (d === 1 || running < minBalance) {
+                minBalance = running;
+                minDay = d;
+            }
+
+            points.push({
+                day: d,
+                date: `${mKey}-${String(d).padStart(2, '0')}`,
+                realizedBalance: d <= cutoffDay ? running : null,
+                projectedBalance: (d >= cutoffDay || cutoffDay === 0) ? running : null,
+                balance: running,
+                isFuture: d > cutoffDay,
+                dayDelta: delta
+            });
+        }
+
+        return {
+            month: mKey,
+            daysInMonth,
+            cutoffDay,
+            startingBalance: carryIn,
+            endingBalance: running,
+            minBalance: round2(minBalance),
+            minDay,
+            hasNegativeProjection: minBalance < 0,
+            points
+        };
+    }
+
     return {
         round2,
         normalizeCategoryLabel,
@@ -782,6 +943,7 @@
         computeMultiStatementReconciliation,
         computePayablesWindows,
         computeFixedExpensesSummary,
-        computeCategoryBudgetProgress
+        computeCategoryBudgetProgress,
+        projectDailyBalance
     };
 }));
