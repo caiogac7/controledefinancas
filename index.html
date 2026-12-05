@@ -33,13 +33,13 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v41" defer></script>
+    <script src="js/icons.js?v=20261205_v42" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v41">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v42">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -214,6 +214,10 @@
 
                 <div class="space-y-1">
                     <span class="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Operação</span>
+                    <button onclick="switchView('payables')" id="nav-desk-payables" class="w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-left whitespace-nowrap text-slate-300 hover:bg-slate-800/70 hover:text-white transition-all">
+                        <i data-lucide="calendar-check-2" class="w-4 h-4 flex-shrink-0"></i>
+                        <span class="truncate">Contas a Pagar</span>
+                    </button>
                     <button onclick="switchView('banks')" id="nav-desk-banks" class="w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-left whitespace-nowrap text-slate-300 hover:bg-slate-800/70 hover:text-white transition-all">
                         <i data-lucide="landmark" class="w-4 h-4 flex-shrink-0"></i>
                         <span class="truncate">Bancos &amp; Cartões</span>
@@ -613,6 +617,35 @@
                         </div>
                     </div>
                     <div class="tab-feedback-slot" data-feedback-tab="Visão Mensal"></div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- ABA DEDICADA: CONTAS A PAGAR (POR VENCIMENTO E BAIXA)     -->
+                <!-- ========================================================= -->
+                <section id="view-payables" class="hidden space-y-4">
+                    <div class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-rose-400 block">Operação Diária</span>
+                                <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight">Contas a Pagar</h2>
+                                <p class="text-[11px] text-slate-400">Agrupado por vencimento com baixa e conciliação rápidas.</p>
+                            </div>
+                            <button type="button" onclick="openTransactionModal()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
+                                <i data-lucide="plus" class="w-4 h-4"></i> Nova Despesa
+                            </button>
+                        </div>
+
+                        <div id="payables-window-pills" class="grid grid-cols-2 sm:grid-cols-6 gap-2"></div>
+
+                        <div class="relative">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input type="search" id="payables-search-input" oninput="renderPayablesView()" placeholder="Buscar conta a pagar, categoria ou banco..."
+                                class="w-full min-h-[42px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#FF2E4D]">
+                        </div>
+                    </div>
+
+                    <div id="payables-grouped-list" class="space-y-4"></div>
+                    <div class="tab-feedback-slot" data-feedback-tab="Contas a Pagar"></div>
                 </section>
 
                 <!-- ========================================================= -->
@@ -1745,9 +1778,9 @@
         <!-- BARRA INFERIOR MOBILE ENXUTA (5 AÇÕES) -->
         <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-[#0f121a]/95 backdrop-blur-md border-t border-slate-200 dark:border-white/5 z-40 px-2 py-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom,0px))] flex items-center justify-around gap-1">
             <button onclick="switchView('dashboard')" id="nav-mob-dashboard" class="flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-[#FF2E4D] font-bold"><i data-lucide="layout-dashboard" class="w-5 h-5"></i><span class="text-[10px] mt-0.5 leading-none whitespace-nowrap">Início</span></button>
-            <button onclick="switchView('banks')" id="nav-mob-banks" class="flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold"><i data-lucide="landmark" class="w-5 h-5"></i><span class="text-[10px] mt-0.5 leading-none whitespace-nowrap">Bancos</span></button>
+            <button onclick="switchView('payables')" id="nav-mob-payables" class="flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold"><i data-lucide="calendar-check-2" class="w-5 h-5"></i><span class="text-[10px] mt-0.5 leading-none whitespace-nowrap">A Pagar</span></button>
             <button onclick="openTransactionModal()" aria-label="Novo Lançamento" class="w-12 h-12 -mt-5 mx-1 rounded-full bg-gradient-to-tr from-[#FF2E4D] to-[#E61937] text-white shadow-lg shadow-rose-950/50 flex items-center justify-center active:scale-95 transition flex-shrink-0"><i data-lucide="plus" class="w-6 h-6"></i></button>
-            <button onclick="switchView('advisor')" id="nav-mob-advisor" class="flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold"><i data-lucide="sparkles" class="w-5 h-5 text-amber-400"></i><span class="text-[10px] mt-0.5 leading-none whitespace-nowrap">IA</span></button>
+            <button onclick="switchView('banks')" id="nav-mob-banks" class="flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold"><i data-lucide="landmark" class="w-5 h-5"></i><span class="text-[10px] mt-0.5 leading-none whitespace-nowrap">Bancos</span></button>
             <button type="button" onclick="openMobileNavDrawer()" id="nav-mob-menu" class="flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold"><i data-lucide="menu" class="w-5 h-5"></i><span class="text-[10px] mt-0.5 leading-none whitespace-nowrap">Menu</span></button>
         </nav>
 
@@ -1791,6 +1824,9 @@
 
                     <div class="space-y-1">
                         <span class="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Operação</span>
+                        <button type="button" onclick="switchView('payables')" id="nav-drawer-payables" class="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-left">
+                            <i data-lucide="calendar-check-2" class="w-4 h-4 flex-shrink-0"></i><span>Contas a Pagar</span>
+                        </button>
                         <button type="button" onclick="switchView('banks')" id="nav-drawer-banks" class="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-left">
                             <i data-lucide="landmark" class="w-4 h-4 flex-shrink-0"></i><span>Bancos &amp; Cartões</span>
                         </button>
@@ -3537,8 +3573,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v41"></script>
-    <script src="js/bootstrap.js?v=20261205_v41"></script>
+    <script src="js/finance-core.js?v=20261205_v42"></script>
+    <script src="js/bootstrap.js?v=20261205_v42"></script>
 
 </body>
 </html>

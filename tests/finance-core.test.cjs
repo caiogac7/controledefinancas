@@ -441,3 +441,20 @@ test('computePayablesWindows respeita tolerância de 5 centavos em fatura consol
     assert.equal(w.totalPendingAmount, 0);
     assert.equal(w.paidCount, 1);
 });
+
+test('computePayablesWindows agrupa corretamente por janela e nunca inclui receitas nos grupos', () => {
+    const txs = [
+        { id: 21, type: 'income', day: 5, amount: 5000, paid: false },
+        { id: 22, type: 'expense', day: 1, amount: 100, paid: false },
+        { id: 23, type: 'expense', day: 5, amount: 200, paid: false },
+        { id: 24, type: 'expense', day: 10, amount: 300, paid: false },
+        { id: 25, type: 'expense', day: 25, amount: 400, paid: false },
+        { id: 26, type: 'expense', day: 5, amount: 50, paid: true }
+    ];
+    const w = FinanCore.computePayablesWindows(txs, 5, '2026-12', '2026-12');
+    assert.deepEqual(w.groups.overdue.map(x => x.id), [22]);
+    assert.deepEqual(w.groups.today.map(x => x.id), [23]);
+    assert.deepEqual(w.groups.next7.map(x => x.id), [24]);
+    assert.deepEqual(w.groups.later.map(x => x.id), [25]);
+    assert.deepEqual(w.groups.paid.map(x => x.id), [26]);
+});

@@ -9156,6 +9156,7 @@ function openBankModal() {
         // ==========================================
         const _VIEW_PAGE_TITLES = {
             dashboard: 'Visão Geral do Planejamento',
+            payables: 'Contas a Pagar',
             banks: 'Bancos, Cofrinhos & Cartões',
             installments: 'Compras Parceladas',
             advisor: 'Consultor Financeiro IA',
@@ -9192,7 +9193,7 @@ function openBankModal() {
         }
 
         function switchView(viewName, options = {}) {
-            const views = ['dashboard', 'banks', 'installments', 'advisor', 'reports', 'settings'];
+            const views = ['dashboard', 'payables', 'banks', 'installments', 'advisor', 'reports', 'settings'];
             _activeViewName = views.includes(viewName) ? viewName : 'dashboard';
             closeMobileNavDrawer();
             syncAdminNavShortcuts();
@@ -9230,7 +9231,7 @@ function openBankModal() {
 
             const mobMenuBtn = document.getElementById('nav-mob-menu');
             if (mobMenuBtn) {
-                const isDrawerRouteActive = ['installments', 'reports', 'settings'].includes(_activeViewName);
+                const isDrawerRouteActive = ['installments', 'advisor', 'reports', 'settings'].includes(_activeViewName);
                 mobMenuBtn.className = isDrawerRouteActive
                     ? 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-[#FF2E4D] font-bold'
                     : 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold';
@@ -9923,10 +9924,132 @@ function openBankModal() {
             `).join('');
         }
 
+        let _activePayablesWindowFilter = 'all';
+
+        function setPayablesWindowFilter(winKey) {
+            const allowed = ['all', 'overdue', 'today', 'next7', 'next30', 'paid'];
+            _activePayablesWindowFilter = allowed.includes(winKey) ? winKey : 'all';
+            renderPayablesView();
+        }
+
+        function renderPayablesView() {
+            const pillsEl = document.getElementById('payables-window-pills');
+            const listEl = document.getElementById('payables-grouped-list');
+            if (!pillsEl || !listEl) return;
+
+            const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
+            const operationalMonthTxs = getHomeVisibleTransactions(currentMonth.key);
+            const effBanks = getEffectiveBanks();
+            const bankMap = new Map(effBanks.map(b => [String(b.id), b]));
+
+            const spToday = getSaoPauloDateYYYYMMDD();
+            const currentSpMonth = spToday.slice(0, 7);
+            const refDay = parseInt(spToday.slice(8, 10), 10) || 1;
+            const win = window.FinanCore.computePayablesWindows(operationalMonthTxs, refDay, currentMonth.key, currentSpMonth);
+
+            const pills = [
+                { key: 'all', label: 'Abertas', count: win.totalPendingCount, total: win.totalPendingAmount },
+                { key: 'overdue', label: 'Vencidas', count: win.overdueCount, total: win.overdueTotal },
+                { key: 'today', label: 'Hoje', count: win.dueTodayCount, total: win.dueTodayTotal },
+                { key: 'next7', label: 'Próx. 7d', count: win.next7DaysCount, total: win.next7DaysTotal },
+                { key: 'next30', label: 'Próx. 30d', count: win.next30DaysCount, total: win.next30DaysTotal },
+                { key: 'paid', label: 'Pagas', count: win.paidCount, total: win.paidTotal }
+            ];
+
+            pillsEl.innerHTML = pills.map(p => {
+                const active = _activePayablesWindowFilter === p.key;
+                return `
+                    <button type="button" onclick="setPayablesWindowFilter('${escapeJsAttr(p.key)}')"
+                        class="min-h-[54px] p-2.5 rounded-2xl border text-left transition flex flex-col justify-between ${active ? 'bg-[#FF2E4D]/15 border-[#FF2E4D] ring-1 ring-[#FF2E4D]/40' : 'bg-slate-900/60 border-white/5 hover:border-white/20'}">
+                        <div class="flex items-center justify-between gap-1 w-full">
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider ${active ? 'text-[#FF2E4D]' : 'text-slate-400'} truncate">${escapeHtml(p.label)}</span>
+                            <span class="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-black/30 text-slate-200 tabular-nums">${Number(p.count)}</span>
+                        </div>
+                        <strong class="text-xs font-black text-white tabular-nums whitespace-nowrap mt-1">${formatBRL(p.total)}</strong>
+                    </button>
+                `;
+            }).join('');
+
+            const searchVal = String(document.getElementById('payables-search-input')?.value || '').trim().toLowerCase();
+            const matchesSearch = (t) => {
+                if (!searchVal) return true;
+                const bName = String(bankMap.get(String(t.bankId))?.name || '').toLowerCase();
+                return String(t.desc || '').toLowerCase().includes(searchVal)
+                    || String(t.cat || '').toLowerCase().includes(searchVal)
+                    || bName.includes(searchVal);
+            };
+
+            const sectionDefs = {
+                overdue: { title: '⚠️ Vencidas', items: win.groups.overdue, badgeCls: 'text-rose-400' },
+                today: { title: '🔥 Vencem Hoje', items: win.groups.today, badgeCls: 'text-amber-300' },
+                next7: { title: '📅 Próximos 7 dias', items: win.groups.next7, badgeCls: 'text-sky-300' },
+                later: { title: '🗓️ Restante do Mês', items: win.groups.later, badgeCls: 'text-slate-300' },
+                paid: { title: '✅ Quitadas no Mês', items: win.groups.paid, badgeCls: 'text-emerald-400' }
+            };
+
+            let visibleSections = [];
+            if (_activePayablesWindowFilter === 'all') visibleSections = ['overdue', 'today', 'next7', 'later'];
+            else if (_activePayablesWindowFilter === 'next30') visibleSections = ['today', 'next7', 'later'];
+            else visibleSections = [_activePayablesWindowFilter];
+
+            const renderedSections = visibleSections.map(secKey => {
+                const sec = sectionDefs[secKey];
+                const filtered = (sec?.items || []).filter(matchesSearch).sort((a, b) => Number(a.day || 1) - Number(b.day || 1));
+                if (filtered.length === 0) return '';
+
+                const cardsHtml = filtered.map(t => {
+                    const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_'));
+                    const bank = bankMap.get(String(t.bankId));
+                    const amt = isBill
+                        ? (secKey === 'paid'
+                            ? Number(t.paid_amount ?? t.total_amount ?? t.amount ?? 0)
+                            : Math.max(0, Number(t.pending_amount ?? (Number(t.total_amount ?? t.amount ?? 0) - Number(t.paid_amount ?? 0)))))
+                        : Number(t.amount || 0);
+                    const isPaidRow = secKey === 'paid';
+                    const actionBtn = isBill
+                        ? `<button type="button" onclick="switchView('banks')" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 text-xs font-extrabold whitespace-nowrap">Ver Fatura</button>`
+                        : `<button type="button" onclick="togglePaidStatus(${Number(t.id)})" class="min-h-[38px] px-3 py-1.5 rounded-xl ${isPaidRow ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-emerald-700 hover:bg-emerald-800 text-white'} text-xs font-extrabold whitespace-nowrap transition">${isPaidRow ? '✓ Pago' : 'Pagar'}</button>`;
+
+                    return `
+                        <div class="p-3 rounded-2xl bg-slate-900/60 border border-white/5 flex items-center justify-between gap-3">
+                            <div onclick="${isBill ? `switchView('banks')` : `openEditTransaction(${Number(t.id)})`}" class="min-w-0 flex-1 cursor-pointer">
+                                <p class="text-xs sm:text-sm font-bold text-white truncate ${isPaidRow ? 'line-through opacity-75' : ''}">${escapeHtml(t.desc || 'Despesa')}</p>
+                                <p class="text-[11px] text-slate-400 truncate">Dia ${String(Number(t.day || 1)).padStart(2, '0')} • ${escapeHtml(formatCategoryWithEmoji(t.cat))}${bank ? ` • ${escapeHtml(formatSensitiveLabel(bank.name))}` : ''}</p>
+                            </div>
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                <strong class="text-xs sm:text-sm font-black ${isPaidRow ? 'text-emerald-400' : 'text-rose-400'} tabular-nums whitespace-nowrap">${formatBRL(amt)}</strong>
+                                ${actionBtn}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="pluggy-card p-3.5 sm:p-4 rounded-2xl border border-white/5 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-xs font-black uppercase tracking-wider ${sec.badgeCls}">${sec.title} (${filtered.length})</h3>
+                        </div>
+                        <div class="space-y-2">${cardsHtml}</div>
+                    </div>
+                `;
+            }).filter(Boolean);
+
+            if (renderedSections.length === 0) {
+                listEl.innerHTML = `<div class="pluggy-card p-6 rounded-2xl border border-white/5 text-center text-xs text-slate-400">Nenhuma conta encontrada para o filtro selecionado neste mês.</div>`;
+            } else {
+                listEl.innerHTML = renderedSections.join('');
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
         function renderSingleView(viewName) {
             const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
             if (viewName === 'dashboard') {
                 renderDashboardSummaryAndLists(currentMonth);
+                return;
+            }
+            if (viewName === 'payables') {
+                renderPayablesView();
                 return;
             }
             if (viewName === 'banks') {
@@ -9980,7 +10103,7 @@ function openBankModal() {
 
             const activeView = _activeViewName || 'dashboard';
             if (options.renderAllViews) {
-                ['dashboard', 'banks', 'installments', 'advisor', 'reports', 'settings'].forEach(v => {
+                ['dashboard', 'payables', 'banks', 'installments', 'advisor', 'reports', 'settings'].forEach(v => {
                     renderSingleView(v);
                     _dirtyViews[v] = false;
                 });
@@ -9988,7 +10111,7 @@ function openBankModal() {
                 return;
             }
 
-            ['dashboard', 'banks', 'installments', 'reports', 'settings'].forEach(v => {
+            ['dashboard', 'payables', 'banks', 'installments', 'reports', 'settings'].forEach(v => {
                 _dirtyViews[v] = v !== activeView;
             });
 
