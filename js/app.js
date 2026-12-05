@@ -2274,17 +2274,28 @@
                 try {
                     if (Array.isArray(transactionsArray) && transactionsArray.length > 0) {
                         const usedIds = new Set();
+                        const usedFitidsInBatch = new Set();
                         const nowTs = getSaoPauloTimestamp();
                         const richTxRows = [];
                         const baseTxRows = [];
 
                         transactionsArray.forEach((t, idx) => {
-                            let rowId = Number(t.id) || (Date.now() + idx);
+                            let rowId = Number(t.id) || (Date.now() * 1000 + Math.floor(Math.random() * 900) + idx);
                             while (usedIds.has(rowId)) {
                                 rowId += 1;
                             }
                             usedIds.add(rowId);
                             t.id = rowId;
+
+                            // Evita violação do índice único (user_id, fitid) quando há dois saldos iniciais ou clones com mesmo fitid
+                            let safeRowFitid = String(t.fitid || '').trim();
+                            if (safeRowFitid) {
+                                if (usedFitidsInBatch.has(safeRowFitid)) {
+                                    safeRowFitid = `${safeRowFitid}_u_${rowId}`;
+                                    t.fitid = safeRowFitid;
+                                }
+                                usedFitidsInBatch.add(safeRowFitid);
+                            }
 
                             const mKey = normalizeMonthKey(t.month, '2026-11');
                             const dayNum = Math.max(1, Math.min(31, Number(t.day) || 7));
@@ -2292,7 +2303,7 @@
                             const sId = t.seriesId || buildSeriesId(t.type, t.desc);
                             const eKind = t.isInitialBalance ? 'initial_balance' : (t.isBalanceAdjustment ? 'balance_adjustment' : 'regular');
                             const paidAtIso = t.paid ? (toSaoPauloIsoTimestamp(t.paidAt, '12:00:00') || toSaoPauloIsoTimestamp(txDateIso, '12:00:00')) : null;
-                            const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_') || String(t.desc || '').toLowerCase().startsWith('fatura '));
+                            const isBill = Boolean(t.isConsolidatedBill || safeRowFitid.startsWith('pluggy_bill_') || String(t.desc || '').toLowerCase().startsWith('fatura '));
                             let totAmt = isBill ? Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0) : Number(t.amount || 0);
                             let pdAmt = isBill ? Number(t.paid_amount ?? t.paidAmount ?? 0) : (t.paid ? Number(t.amount || 0) : 0);
                             let pendAmt = isBill ? Number(t.pending_amount ?? t.pendingAmount ?? Math.max(0, totAmt - pdAmt)) : (t.paid ? 0 : Number(t.amount || 0));
@@ -2301,10 +2312,10 @@
                             const showHome = typeof t.show_on_home === 'boolean' ? t.show_on_home : (typeof t.showOnHome === 'boolean' ? t.showOnHome : true);
 
                             let matchedStmt = null;
-                            if (t.reconciledFitid || t.fitid) {
+                            if (t.reconciledFitid || safeRowFitid) {
                                 const targetFitList = typeof parseReconciledFitids === 'function'
-                                    ? parseReconciledFitids(t.reconciledFitid || t.fitid)
-                                    : String(t.reconciledFitid || t.fitid).split(',').map(s => s.trim()).filter(Boolean);
+                                    ? parseReconciledFitids(t.reconciledFitid || safeRowFitid)
+                                    : String(t.reconciledFitid || safeRowFitid).split(',').map(s => s.trim()).filter(Boolean);
                                 matchedStmt = Array.isArray(bankStatements)
                                     ? bankStatements.find(s => s && targetFitList.includes(String(s.fitid || `stmt_${s.id}`)))
                                     : null;
@@ -2326,7 +2337,7 @@
                                 installment: String(t.inst || 'Fixa'),
                                 bank_id: String(t.bankId || 'bank_geral'),
                                 card_id: String(t.cardId || ''),
-                                fitid: String(t.fitid || ''),
+                                fitid: safeRowFitid,
                                 reconciled_with_statement: Boolean(t.reconciledWithStatement),
                                 reconciled_fitid: String(t.reconciledFitid || ''),
                                 paid: Boolean(t.paid)
@@ -2353,12 +2364,41 @@
 
                         const { error: richErr } = await supabaseClient.from('transactions').upsert(sanitizePayloadForDb(richTxRows), { onConflict: 'id' });
                         let txSavedOk = !richErr;
-                        if (richErr) {
+                        let finalSyncError = richErr;
+
+                        // Recuperação automática para colisão global de PK (id pertencente a outro usuário bloqueado por RLS 42501)
+                        if (richErr && (richErr.code === '42501' || String(richErr.message || '').toLowerCase().includes('row-level security'))) {
+                            console.warn('[CloudDB] Colisão global de ID detectada (RLS). Regenerando IDs exclusivos para o usuário...');
+                            const { data: ownRows } = await supabaseClient.from('transactions').select('id').eq('user_id', userId);
+                            const ownIdSet = new Set(Array.isArray(ownRows) ? ownRows.map(r => Number(r.id)) : []);
+                            const baseSeed = Date.now() * 1000 + Math.floor(Math.random() * 500);
+                            usedIds.clear();
+                            richTxRows.forEach((row, idx) => {
+                                if (!ownIdSet.has(Number(row.id))) {
+                                    let freshId = baseSeed + idx + 1;
+                                    while (usedIds.has(freshId) || ownIdSet.has(freshId)) freshId += 1;
+                                    row.id = freshId;
+                                    baseTxRows[idx].id = freshId;
+                                    transactionsArray[idx].id = freshId;
+                                }
+                                usedIds.add(Number(row.id));
+                            });
+                            const { error: retryErr } = await supabaseClient.from('transactions').upsert(sanitizePayloadForDb(richTxRows), { onConflict: 'id' });
+                            txSavedOk = !retryErr;
+                            finalSyncError = retryErr;
+                        }
+
+                        if (!txSavedOk) {
                             const { error: baseErr } = await supabaseClient.from('transactions').upsert(sanitizePayloadForDb(baseTxRows), { onConflict: 'id' });
                             txSavedOk = !baseErr;
+                            finalSyncError = baseErr;
                             if (baseErr) {
                                 console.warn('[CloudDB] Erro ao gravar fallback base em transactions:', baseErr?.message || baseErr);
                             }
+                        }
+
+                        if (!txSavedOk && finalSyncError && typeof showActionToast === 'function') {
+                            showActionToast('⚠️ Aviso: não foi possível sincronizar todas as transações com o servidor. Tente recarregar.', 'warning');
                         }
 
                         // Remove apenas IDs órfãos caso o upsert tenha tido sucesso (nunca limpa antes para proteger contra F5 rápido)
@@ -13665,6 +13705,8 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const tx = transactions.find(t => Number(t.id) === Number(id));
             if (!tx) return;
             txModalReconciledFitid = tx.reconciledWithStatement ? (String(tx.reconciledFitid || tx.fitid || '') || null) : null;
+            ensureMonthExists(tx.month);
+            populateMonthSelect();
             populateBankSelectors();
             populateCardSelectors();
             renderCategorySelects();
@@ -13675,7 +13717,17 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             document.getElementById('tx-amount').value = tx.amount;
             document.getElementById('tx-bank').value = tx.bankId || (banks[0]?.id || 'bank_geral');
             document.getElementById('tx-card').value = tx.cardId || '';
-            document.getElementById('tx-month').value = tx.month;
+            const monthSelEl = document.getElementById('tx-month');
+            if (monthSelEl) {
+                monthSelEl.value = tx.month;
+                if (monthSelEl.value !== tx.month && tx.month) {
+                    const opt = document.createElement('option');
+                    opt.value = tx.month;
+                    opt.textContent = tx.month;
+                    monthSelEl.appendChild(opt);
+                    monthSelEl.value = tx.month;
+                }
+            }
             document.getElementById('tx-day').value = tx.day;
             if (!categories.includes(tx.cat)) {
                 categories.push(tx.cat);
