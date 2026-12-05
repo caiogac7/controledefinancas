@@ -33,12 +33,12 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v34" defer></script>
+    <script src="js/icons.js?v=20261205_v35" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v34">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v35">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -485,45 +485,55 @@
                                     <i data-lucide="plus" class="w-3.5 h-3.5"></i> Novo Gasto
                                 </button>
                             </div>
-                            <!-- BARRA DE FILTROS + ORDENAÇÃO DE PAGOS + CAMPO DE BUSCA -->
+                            <!-- BARRA DE FILTROS ENXUTA + PAINEL RECOLHÍVEL SOB DEMANDA -->
                             <div class="space-y-2.5 mb-4">
                                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                                            <button onclick="setFilterType('all')" id="flt-all" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#D31D38] text-white shadow-sm shadow-rose-950/40">Todos</button>
-                                            <button onclick="setFilterType('expense')" id="flt-expense" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400">Despesas</button>
-                                            <button onclick="setFilterType('income')" id="flt-income" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400">Receitas</button>
-                                        </div>
-                                        <button type="button" onclick="togglePaidBottomMode()" id="btn-sort-paid-mode" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Alternar entre manter pagos no final da lista ou misturados por dia">
-                                            <i data-lucide="arrow-down-narrow-wide" class="w-3.5 h-3.5"></i> <span id="lbl-sort-paid-mode">Pagos no Final</span>
-                                        </button>
-                                        <button type="button" onclick="toggleSelectAllVisibleTxs()" id="btn-batch-select-all" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Selecionar ou desmarcar títulos para ações em lote">
-                                            <i data-lucide="check-square" class="w-3.5 h-3.5 text-rose-400"></i> <span id="lbl-batch-select-all">Selecionar Vários</span>
-                                        </button>
+                                    <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl self-start sm:self-auto">
+                                        <button onclick="setFilterType('all')" id="flt-all" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#D31D38] text-white shadow-sm shadow-rose-950/40">Todos</button>
+                                        <button onclick="setFilterType('expense')" id="flt-expense" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400">Despesas</button>
+                                        <button onclick="setFilterType('income')" id="flt-income" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400">Receitas</button>
                                     </div>
-                                    <div class="relative w-full sm:w-64">
-                                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                                        <input type="text" id="search-input" oninput="renderAll({ isMonthSwitch: true })" placeholder="Buscar descrição, conta, parcela..." class="w-full pl-8 pr-3 py-2 sm:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#FF2E4D]">
+                                    <div class="flex items-center gap-2 w-full sm:w-auto flex-1 sm:justify-end">
+                                        <div class="relative flex-1 sm:w-64 sm:flex-initial">
+                                            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                                            <input type="text" id="search-input" oninput="renderAll({ isMonthSwitch: true })" placeholder="Buscar gasto, conta..." class="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#FF2E4D]">
+                                        </div>
+                                        <button type="button" onclick="const d=document.getElementById('tx-advanced-filters'); if(d) d.open=!d.open;" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition flex-shrink-0">
+                                            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-rose-400"></i>
+                                            <span>Filtros</span>
+                                        </button>
                                     </div>
                                 </div>
 
-                                <!-- FILTROS RÁPIDOS DE STATUS, MODALIDADE E CONTA -->
-                                <div class="tx-filter-bar flex flex-wrap items-center gap-1.5 pt-1">
-                                    <div class="flex flex-wrap items-center gap-1 bg-slate-100/80 dark:bg-slate-800/70 p-1 rounded-xl max-w-full">
-                                        <button type="button" onclick="setFilterStatus('all')" id="flt-st-all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-700 text-slate-800 dark:text-white shadow-xs">Todos</button>
-                                        <button type="button" onclick="setFilterStatus('pending')" id="flt-st-pending" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-amber-400">⏳ Pendentes</button>
-                                        <button type="button" onclick="setFilterStatus('paid')" id="flt-st-paid" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-emerald-400">✅ Quitados</button>
+                                <details id="tx-advanced-filters" class="rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-white/10">
+                                    <summary class="hidden"></summary>
+                                    <div class="p-3 space-y-2.5">
+                                        <div class="tx-filter-bar flex flex-wrap items-center gap-2">
+                                            <div class="flex flex-wrap items-center gap-1 bg-slate-100/80 dark:bg-slate-800/70 p-1 rounded-xl max-w-full">
+                                                <button type="button" onclick="setFilterStatus('all')" id="flt-st-all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-700 text-slate-800 dark:text-white shadow-xs">Todos</button>
+                                                <button type="button" onclick="setFilterStatus('pending')" id="flt-st-pending" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-amber-400">⏳ Pendentes</button>
+                                                <button type="button" onclick="setFilterStatus('paid')" id="flt-st-paid" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-emerald-400">✅ Quitados</button>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-1 bg-slate-100/80 dark:bg-slate-800/70 p-1 rounded-xl max-w-full">
+                                                <button type="button" onclick="setFilterKind('all')" id="flt-k-all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-700 text-slate-800 dark:text-white shadow-xs">Tudo</button>
+                                                <button type="button" onclick="setFilterKind('installment')" id="flt-k-installment" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-amber-400">📦 Parcelas</button>
+                                                <button type="button" onclick="setFilterKind('bill')" id="flt-k-bill" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-rose-400">💳 Faturas</button>
+                                                <button type="button" onclick="setFilterKind('fixed_single')" id="flt-k-fixed_single" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-sky-400">🔁 Fixas/Únicas</button>
+                                            </div>
+                                            <select id="flt-bank-select" onchange="setFilterBank(this.value)" class="w-full sm:w-auto px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#FF2E4D] sm:max-w-[210px]" aria-label="Filtrar por conta ou cartão">
+                                                <option value="all">🏦 Todas as contas</option>
+                                            </select>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-white/5">
+                                            <button type="button" onclick="togglePaidBottomMode()" id="btn-sort-paid-mode" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Alternar entre manter pagos no final da lista ou misturados por dia">
+                                                <i data-lucide="arrow-down-narrow-wide" class="w-3.5 h-3.5"></i> <span id="lbl-sort-paid-mode">Pagos no Final</span>
+                                            </button>
+                                            <button type="button" onclick="toggleSelectAllVisibleTxs()" id="btn-batch-select-all" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Selecionar ou desmarcar títulos para ações em lote">
+                                                <i data-lucide="check-square" class="w-3.5 h-3.5 text-rose-400"></i> <span id="lbl-batch-select-all">Selecionar Vários</span>
+                                            </button>
+                                        </div>
                                     </div>
-                                    <div class="flex flex-wrap items-center gap-1 bg-slate-100/80 dark:bg-slate-800/70 p-1 rounded-xl max-w-full">
-                                        <button type="button" onclick="setFilterKind('all')" id="flt-k-all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-700 text-slate-800 dark:text-white shadow-xs">Tudo</button>
-                                        <button type="button" onclick="setFilterKind('installment')" id="flt-k-installment" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-amber-400">📦 Parcelas</button>
-                                        <button type="button" onclick="setFilterKind('bill')" id="flt-k-bill" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-rose-400">💳 Faturas</button>
-                                        <button type="button" onclick="setFilterKind('fixed_single')" id="flt-k-fixed_single" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-sky-400">🔁 Fixas/Únicas</button>
-                                    </div>
-                                    <select id="flt-bank-select" onchange="setFilterBank(this.value)" class="w-full sm:w-auto px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#FF2E4D] sm:max-w-[210px]" aria-label="Filtrar por conta ou cartão">
-                                        <option value="all">🏦 Todas as contas</option>
-                                    </select>
-                                </div>
+                                </details>
                             </div>
                             <div id="transactions-list" class="space-y-4"></div>
                         </div>
@@ -3324,8 +3334,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v34"></script>
-    <script src="js/bootstrap.js?v=20261205_v34"></script>
+    <script src="js/finance-core.js?v=20261205_v35"></script>
+    <script src="js/bootstrap.js?v=20261205_v35"></script>
 
 </body>
 </html>
