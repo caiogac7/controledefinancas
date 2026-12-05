@@ -1,0 +1,237 @@
+const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
+const MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC = 8;
+const BRASIL_API_TIMEOUT_MS = 2500;
+
+function cleanDigits(raw) {
+    return String(raw || '').replace(/\D+/g, '');
+}
+
+function isValidCnpj(raw) {
+    const digits = cleanDigits(raw);
+    if (digits.length !== 14) return false;
+    if (/^(\d)\1{13}$/.test(digits)) return false;
+
+    const calcDigit = (base, weights) => {
+        let sum = 0;
+        for (let i = 0; i < weights.length; i += 1) {
+            sum += Number(base[i]) * weights[i];
+        }
+        const mod = sum % 11;
+        return mod < 2 ? 0 : 11 - mod;
+    };
+
+    const w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const d1 = calcDigit(digits.slice(0, 12), w1);
+    const d2 = calcDigit(digits.slice(0, 13), w2);
+    return d1 === Number(digits[12]) && d2 === Number(digits[13]);
+}
+
+function extractCnpjFromPluggyTx(tx) {
+    if (!tx || typeof tx !== 'object') return '';
+    const candidates = [
+        tx.merchant?.cnpj,
+        tx.merchant_data?.cnpj,
+        tx.raw_data?.merchant?.cnpj,
+        tx.paymentData?.receiver?.documentNumber?.value,
+        tx.payment_data?.receiver?.documentNumber?.value,
+        tx.raw_data?.paymentData?.receiver?.documentNumber?.value
+    ];
+
+    for (let i = 0; i < candidates.length; i += 1) {
+        const digits = cleanDigits(candidates[i]);
+        if (isValidCnpj(digits)) return digits;
+    }
+
+    const formattedMatch = String(tx.desc || tx.description || tx.raw_description || '').match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/);
+    if (formattedMatch) {
+        const digits = cleanDigits(formattedMatch[0]);
+        if (isValidCnpj(digits)) return digits;
+    }
+
+    return '';
+}
+
+function mapCnaeToCategory(cnaeCode, cnaeDesc = '', merchantName = '') {
+    const code = cleanDigits(cnaeCode).padStart(7, '0');
+    const div2 = code.slice(0, 2);
+    const group3 = code.slice(0, 3);
+    const cls4 = code.slice(0, 4);
+    const text = `${String(cnaeDesc || '')} ${String(merchantName || '')}`.toLowerCase();
+
+    // Alimentação: supermercados, padarias, restaurantes, lanchonetes, açougues, bares
+    if (div2 === '56' || cls4 === '4711' || cls4 === '4712' || group3 === '472' ||
+        /supermercado|hipermercado|mercearia|padaria|panificadora|restaurante|lanchonete|aliment|hortifruti|açougue|acougue|cafeteria|doceria/.test(text)) {
+        return 'Alimentação';
+    }
+
+    // Saúde: farmácias, drogarias, hospitais, clínicas médicas/odonto, laboratórios, óticas
+    if (div2 === '86' || cls4 === '4771' || cls4 === '4773' ||
+        /farmác|farmac|drogaria|médic|medic|clínic|clinic|hospital|odont|dentist|laboratór|laborator|ótica|otica|saúde|saude/.test(text)) {
+        return 'Saúde';
+    }
+
+    // Transporte: postos de combustível, transporte de passageiros, pedágios, estacionamentos, oficinas
+    if (div2 === '49' || div2 === '50' || div2 === '51' || div2 === '52' || cls4 === '4731' || cls4 === '4520' || cls4 === '4530' ||
+        /combust[ií]ve|posto|estacionamento|transporte|rodovi|uber|99app|oficina|mecânic|mecanic|autopeç|autopec|pedágio|pedagio/.test(text)) {
+        return 'Transporte';
+    }
+
+    // Educação: escolas, faculdades, cursos, papelarias, livrarias
+    if (div2 === '85' || cls4 === '4761' ||
+        /educa[çc][aã]o|escola|faculdade|universidade|curso|ensino|livraria|papelaria/.test(text)) {
+        return 'Educação';
+    }
+
+    // Moradia / Contas: energia elétrica, água, saneamento, telecom/internet, gás, condomínio, construção
+    if (div2 === '35' || div2 === '36' || div2 === '61' || cls4 === '4744' || cls4 === '4741' || cls4 === '4784' || div2 === '68' ||
+        /energia el[ée]trica|saneamento|[áa]gua|telecom|internet|g[áa]s liquefeito|condom[ií]nio|material de constru|ferragens|imobili/.test(text)) {
+        return 'Moradia';
+    }
+
+    // Vestuário & Beleza: roupas, calçados, cosméticos, salões
+    if (cls4 === '4781' || cls4 === '4782' || cls4 === '4772' || cls4 === '9602' ||
+        /vestu[áa]rio|roupa|confec[çc]|cal[çc]ado|cosm[ée]tico|perfumaria|cabeleireir|barbearia/.test(text)) {
+        return 'Vestuário';
+    }
+
+    // Assinaturas / Software / Streaming / Lazer digital
+    if (div2 === '58' || div2 === '59' || div2 === '60' || div2 === '62' || div2 === '63' ||
+        /streaming|software|portais|conte[úu]do|assinatura|jogos|cinema|teatro|entretenimento/.test(text)) {
+        return 'Lazer';
+    }
+
+    // Pets
+    if (div2 === '75' || /veterin[áa]r|pet\s?shop|animais dom[ée]sticos/.test(text)) {
+        return 'Pets';
+    }
+
+    // Casa / Eletrodomésticos / Móveis
+    if (cls4 === '4753' || cls4 === '4754' || cls4 === '4755' || cls4 === '4759' ||
+        /m[óo]veis|eletrodom[ée]st|utilidades dom[ée]sticas|colch[õo]es|decora[çc]/.test(text)) {
+        return 'Casa';
+    }
+
+    // Comércio varejista geral / eletrônicos
+    if (div2 === '47') {
+        return 'Compras';
+    }
+
+    return 'Outros';
+}
+
+async function fetchCnpjFromBrasilApi(cnpj) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), BRASIL_API_TIMEOUT_MS);
+    try {
+        const resp = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${encodeURIComponent(cnpj)}`, {
+            headers: { 'Accept': 'application/json' },
+            signal: controller.signal
+        });
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        if (!data || !data.cnpj) return null;
+        const cnaeCode = String(data.cnae_fiscal || '');
+        const cnaeDesc = String(data.cnae_fiscal_descricao || '');
+        const nomeFantasia = String(data.nome_fantasia || '').trim();
+        const razaoSocial = String(data.razao_social || '').trim();
+        const category = mapCnaeToCategory(cnaeCode, cnaeDesc, nomeFantasia || razaoSocial);
+        return {
+            cnpj: cleanDigits(data.cnpj) || cnpj,
+            razao_social: razaoSocial || null,
+            nome_fantasia: nomeFantasia || null,
+            cnae_fiscal: cnaeCode || null,
+            cnae_descricao: cnaeDesc || null,
+            category,
+            updated_at: new Date().toISOString()
+        };
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_URL, serviceKey = '', authHeader = '' } = {}) {
+    const result = new Map();
+    const uniqueCnpjs = Array.from(new Set((Array.isArray(cnpjs) ? cnpjs : []).map(cleanDigits).filter(isValidCnpj)));
+    if (uniqueCnpjs.length === 0) return result;
+
+    const cleanUrl = String(supabaseUrl || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+    const key = String(serviceKey || '').trim();
+    const bearer = key ? `Bearer ${key}` : String(authHeader || '').trim();
+
+    // 1. Tenta resolver em lote no cache do Supabase
+    const missing = new Set(uniqueCnpjs);
+    if (key && bearer) {
+        try {
+            const inFilter = uniqueCnpjs.map(c => `"${c}"`).join(',');
+            const cacheResp = await fetch(
+                `${cleanUrl}/rest/v1/cnpj_category_cache?select=cnpj,category&cnpj=in.(${encodeURIComponent(inFilter)})`,
+                {
+                    headers: {
+                        'apikey': key,
+                        'Authorization': bearer
+                    }
+                }
+            );
+            if (cacheResp.ok) {
+                const rows = await cacheResp.json().catch(() => null);
+                if (Array.isArray(rows)) {
+                    rows.forEach(r => {
+                        const c = cleanDigits(r?.cnpj);
+                        if (c && r?.category) {
+                            result.set(c, String(r.category));
+                            missing.delete(c);
+                        }
+                    });
+                }
+            }
+        } catch {
+            // Falha no cache nunca aborta a sincronização
+        }
+    }
+
+    // 2. Consulta até MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC CNPJs novos na BrasilAPI e grava no cache
+    const toFetch = Array.from(missing).slice(0, MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC);
+    if (toFetch.length === 0) return result;
+
+    const fetchedRows = [];
+    for (let i = 0; i < toFetch.length; i += 4) {
+        const chunk = toFetch.slice(i, i + 4);
+        const batch = await Promise.all(chunk.map(fetchCnpjFromBrasilApi));
+        batch.forEach(row => {
+            if (row && row.cnpj && row.category) {
+                result.set(row.cnpj, row.category);
+                fetchedRows.push(row);
+            }
+        });
+    }
+
+    if (fetchedRows.length > 0 && key) {
+        try {
+            await fetch(`${cleanUrl}/rest/v1/cnpj_category_cache?on_conflict=cnpj`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'apikey': key,
+                    'Authorization': `Bearer ${key}`,
+                    'Prefer': 'resolution=merge-duplicates,return=minimal'
+                },
+                body: JSON.stringify(fetchedRows)
+            });
+        } catch {
+            // Cache opcional em falha transitória
+        }
+    }
+
+    return result;
+}
+
+module.exports = {
+    cleanDigits,
+    isValidCnpj,
+    extractCnpjFromPluggyTx,
+    mapCnaeToCategory,
+    resolveCategoriesByCnpj
+};

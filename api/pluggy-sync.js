@@ -1,4 +1,5 @@
 const { applySecureCors, verifyPluggyItemOwnership } = require('./_security');
+const { extractCnpjFromPluggyTx, resolveCategoriesByCnpj } = require('./_cnpj-categorizer');
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
 
@@ -1672,6 +1673,40 @@ async function handler(req, res) {
                 console.warn(`[Pluggy Sync] Erro ao processar conta ${acc?.id}:`, accErr?.message || accErr);
             }
         }));
+
+        // Enriquecimento automático de categoria via CNPJ + CNAE (BrasilAPI + cache Supabase)
+        try {
+            const allCollected = [...bankAccountTransactions, ...cardStatementTransactions];
+            const cnpjsToResolve = [];
+            allCollected.forEach(tx => {
+                if (!tx || tx.type !== 'expense') return;
+                const cnpj = extractCnpjFromPluggyTx(tx);
+                if (cnpj) {
+                    tx._extractedCnpj = cnpj;
+                    cnpjsToResolve.push(cnpj);
+                }
+            });
+
+            if (cnpjsToResolve.length > 0) {
+                const cnpjCategories = await resolveCategoriesByCnpj(cnpjsToResolve, {
+                    supabaseUrl: sanitizeEnvUrl(SUPABASE_URL),
+                    serviceKey: sanitizeEnvSecret(process.env.SUPABASE_SERVICE_ROLE_KEY, ''),
+                    authHeader: req.headers?.authorization
+                });
+                if (cnpjCategories.size > 0) {
+                    allCollected.forEach(tx => {
+                        if (!tx || !tx._extractedCnpj) return;
+                        const resolvedCat = cnpjCategories.get(tx._extractedCnpj);
+                        if (resolvedCat && resolvedCat !== 'Outros') {
+                            tx.pluggyCategory = resolvedCat;
+                        }
+                        delete tx._extractedCnpj;
+                    });
+                }
+            }
+        } catch (cnpjErr) {
+            console.warn('[Pluggy Sync] Aviso no enriquecimento por CNPJ:', cnpjErr?.message || cnpjErr);
+        }
 
         // Determina a configuração de ciclo primária dos cartões para alocar os pagamentos de fatura da conta BANK
         const defaultCreditConfig = Array.from(accountCycleConfigs.values()).find(c => c && c.closingDay) || {

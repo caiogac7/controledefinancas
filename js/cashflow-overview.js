@@ -7,6 +7,7 @@
     'use strict';
 
     let cashflowViewMode = 'expense';
+    let expandCardsInCategoryChart = false;
     let cashflowDonutChart = null;
     let lastRenderedMonthTxs = [];
     let lastRenderedMonthKey = '';
@@ -193,6 +194,21 @@
         if (centerLabelEl) {
             centerLabelEl.textContent = isExp ? 'TOTAL GASTO' : 'TOTAL RECEBIDO';
         }
+
+        const expandBtn = document.getElementById('cf-toggle-expand-cards');
+        const subEl = document.getElementById('cf-cat-subtitle');
+        if (expandBtn) {
+            expandBtn.style.display = isExp ? '' : 'none';
+            expandBtn.setAttribute('aria-pressed', expandCardsInCategoryChart ? 'true' : 'false');
+            expandBtn.className = expandCardsInCategoryChart
+                ? 'min-h-[38px] px-2.5 py-1.5 rounded-xl border border-rose-500/50 bg-rose-500/20 text-[11px] font-extrabold text-rose-200 transition'
+                : 'min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-100 dark:bg-slate-800/90 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:border-[#FF2E4D]/50 transition';
+        }
+        if (subEl) {
+            subEl.textContent = (isExp && expandCardsInCategoryChart)
+                ? 'Faturas abertas pelas compras reais do cartão (apenas análise)'
+                : 'Visão detalhada do seu fluxo de caixa';
+        }
     }
 
     function renderDonutChart(groups, totalAmount) {
@@ -344,6 +360,16 @@
         renderHomeCashflowOverview(lastRenderedMonthTxs, lastRenderedMonthKey);
     }
 
+    function toggleCashflowExpandCards() {
+        expandCardsInCategoryChart = !expandCardsInCategoryChart;
+        renderHomeCashflowOverview(lastRenderedMonthTxs, lastRenderedMonthKey);
+    }
+
+    function isStatementCardBillNoise(s) {
+        const d = String(s?.desc || s?.description || '').toLowerCase();
+        return /pagamento\s*(de\s*)?fatura|pgto\s*fatura|pagamento\s*recebido|pag\s*efetuado|credit\s*card\s*payment|fatura\s*paga/.test(d);
+    }
+
     function renderHomeCashflowOverview(monthTxs, currentMonthKey) {
         lastRenderedMonthTxs = Array.isArray(monthTxs) ? monthTxs : [];
         lastRenderedMonthKey = String(currentMonthKey || '');
@@ -352,7 +378,30 @@
         updateModeButtonsUI();
 
         const targetType = cashflowViewMode === 'income' ? 'income' : 'expense';
-        const opItems = lastRenderedMonthTxs.filter(t => isOperationalCashflowEntry(t) && t.type === targetType);
+        let opItems = lastRenderedMonthTxs.filter(t => isOperationalCashflowEntry(t) && t.type === targetType);
+
+        if (expandCardsInCategoryChart && targetType === 'expense') {
+            const stmts = Array.isArray(window.bankStatements) ? window.bankStatements : [];
+            const cardPurchases = stmts.filter(s =>
+                s &&
+                String(s.month || '') === lastRenderedMonthKey &&
+                s.type === 'expense' &&
+                (s.accountType === 'CREDIT' || Boolean(s.isCreditCardTx)) &&
+                !s.isConsolidatedBill &&
+                !isStatementCardBillNoise(s)
+            ).map(s => ({
+                ...s,
+                cat: s.pluggyCategory || s.cat || s.category || 'Compras',
+                paid: true
+            }));
+
+            if (cardPurchases.length > 0) {
+                opItems = [
+                    ...opItems.filter(t => !t.isConsolidatedBill && !String(t.fitid || '').startsWith('pluggy_bill_')),
+                    ...cardPurchases
+                ];
+            }
+        }
 
         const groupedMap = new Map();
         let totalAmount = 0;
@@ -362,7 +411,7 @@
             const amt = computeTxOperationalAmount(tx);
             if (amt <= 0) continue;
             totalAmount += amt;
-            const label = normalizeCatDisplay(tx.cat || tx.category);
+            const label = normalizeCatDisplay(tx.pluggyCategory || tx.cat || tx.category);
             if (!groupedMap.has(label)) {
                 groupedMap.set(label, { label, total: 0, items: [] });
             }
@@ -387,6 +436,7 @@
     }
 
     window.setCashflowOverviewMode = setCashflowOverviewMode;
+    window.toggleCashflowExpandCards = toggleCashflowExpandCards;
     window.highlightCashflowSlice = highlightCashflowSlice;
     window.renderHomeCashflowOverview = renderHomeCashflowOverview;
 })();

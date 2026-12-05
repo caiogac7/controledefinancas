@@ -9944,6 +9944,7 @@ function openBankModal() {
             }
 
             window.__lastCurrentRealBalance = currentRealActiveBalance;
+            window.bankStatements = bankStatements;
             renderCategories(summary.expenses, summary.totalExpense);
             renderDashboardPayablesStrip(operationalMonthTxs, currentMonth.key);
             if (typeof window.renderHomeCashflowOverview === 'function') {

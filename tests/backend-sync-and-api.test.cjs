@@ -404,3 +404,47 @@ test('verifyPluggyItemOwnership libera MeuPluggy sem clientUserId vinculado ao u
         global.fetch = origFetch;
     }
 });
+
+test('CNPJ categorizer extrai CNPJ valido, mapeia CNAE corretamente e usa cache/BrasilAPI com segurança', async () => {
+    const { extractCnpjFromPluggyTx, mapCnaeToCategory, resolveCategoriesByCnpj } = require('../api/_cnpj-categorizer.js');
+
+    // CNPJ válido matematicamente (Receita Federal / Banco do Brasil: 00.000.000/0001-91)
+    assert.equal(extractCnpjFromPluggyTx({ merchant: { cnpj: '00.000.000/0001-91' } }), '00000000000191');
+    assert.equal(extractCnpjFromPluggyTx({ payment_data: { receiver: { documentNumber: { value: '12345678000199' } } } }), ''); // dígito inválido ignorado
+
+    assert.equal(mapCnaeToCategory('4711302', 'Comércio varejista de mercadorias em geral, supermercados'), 'Alimentação');
+    assert.equal(mapCnaeToCategory('4771701', 'Comércio varejista de produtos farmacêuticos'), 'Saúde');
+    assert.equal(mapCnaeToCategory('4731800', 'Comércio varejista de combustíveis para veículos automotores'), 'Transporte');
+    assert.equal(mapCnaeToCategory('4781400', 'Comércio varejista de artigos do vestuário'), 'Vestuário');
+
+    const origFetch = global.fetch;
+    global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes('cnpj_category_cache') && !u.includes('on_conflict')) {
+            return { ok: true, json: async () => [] };
+        }
+        if (u.includes('brasilapi.com.br/api/cnpj/v1/00000000000191')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    cnpj: '00000000000191',
+                    razao_social: 'DROGARIA TESTE LTDA',
+                    nome_fantasia: 'DROGARIA TESTE',
+                    cnae_fiscal: 4771701,
+                    cnae_fiscal_descricao: 'Comércio varejista de produtos farmacêuticos'
+                })
+            };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+
+    try {
+        const map = await resolveCategoriesByCnpj(['00.000.000/0001-91'], {
+            supabaseUrl: 'https://example.supabase.co',
+            serviceKey: 'service-key'
+        });
+        assert.equal(map.get('00000000000191'), 'Saúde');
+    } finally {
+        global.fetch = origFetch;
+    }
+});

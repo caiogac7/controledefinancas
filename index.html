@@ -525,15 +525,22 @@
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div class="min-w-0">
                                     <h3 id="cf-cat-title" class="text-sm font-extrabold text-slate-800 dark:text-white leading-tight">Despesas por categoria</h3>
-                                    <p class="text-[11px] text-slate-400">Visão detalhada do seu fluxo de caixa</p>
+                                    <p id="cf-cat-subtitle" class="text-[11px] text-slate-400">Visão detalhada do seu fluxo de caixa</p>
                                 </div>
-                                <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/70 dark:border-white/10 flex-shrink-0">
-                                    <button type="button" id="cf-mode-expense" onclick="setCashflowOverviewMode('expense')" class="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#D31D38] text-white shadow-sm transition">
-                                        Despesas
+                                <div class="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+                                    <button type="button" id="cf-toggle-expand-cards" onclick="toggleCashflowExpandCards()" aria-pressed="false"
+                                        class="min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-100 dark:bg-slate-800/90 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:border-[#FF2E4D]/50 transition"
+                                        title="Mostrar compras reais do cartão por categoria no gráfico (sem alterar faturas ou saldo)">
+                                        💳 Abrir cartão
                                     </button>
-                                    <button type="button" id="cf-mode-income" onclick="setCashflowOverviewMode('income')" class="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 transition">
-                                        Receitas
-                                    </button>
+                                    <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/70 dark:border-white/10 flex-shrink-0">
+                                        <button type="button" id="cf-mode-expense" onclick="setCashflowOverviewMode('expense')" class="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#D31D38] text-white shadow-sm transition">
+                                            Despesas
+                                        </button>
+                                        <button type="button" id="cf-mode-income" onclick="setCashflowOverviewMode('income')" class="min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 transition">
+                                            Receitas
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
 
