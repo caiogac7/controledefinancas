@@ -3249,7 +3249,7 @@
                                 <button onclick="openBalanceAlignmentModal()" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold hover:bg-amber-200 transition">
                                     Alinhar
                                 </button>
-                                <button onclick="openOfxModal('${escapeJsAttr(b.id)}')" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold whitespace-nowrap">
+                                <button onclick="openOfxModal('${escapeJsAttr(b.id)}')" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold whitespace-nowrap">
                                     Importar OFX/CSV
                                 </button>
                             </div>
@@ -8941,7 +8941,7 @@ function openBankModal() {
                 const btn = document.getElementById(`flt-${t}`);
                 if (btn) {
                     btn.className = t === type
-                        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#FF2E4D] text-white shadow-sm shadow-rose-950/40'
+                        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#D31D38] text-white shadow-sm shadow-rose-950/40'
                         : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-white';
                 }
             });
@@ -11310,7 +11310,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                             </button>
                         ` : `
                             <button onclick="togglePaidStatus(${Number(t.id)})" title="Clique para pagar/baixar esta conta"
-                                class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg flex-shrink-0 transition shadow-sm active:scale-95 cursor-pointer notranslate ${isInc ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white'}" translate="no">
+                                class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg flex-shrink-0 transition shadow-sm active:scale-95 cursor-pointer notranslate ${isInc ? 'bg-emerald-700 hover:bg-emerald-800 text-white' : 'bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-600 hover:to-teal-600 text-white'}" translate="no">
                                 <i data-lucide="${isInc ? 'arrow-down-left' : 'check'}" class="w-3.5 h-3.5 stroke-[2.5]"></i>
                                 <span>${isInc ? 'Receber' : 'Pagar'}</span>
                             </button>
@@ -11592,7 +11592,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 <button type="button" onclick="openEditTransaction(${Number(t.id)})" class="min-h-[32px] font-bold text-rose-400 hover:text-rose-300 hover:underline flex items-center gap-1 notranslate" translate="no">
                                     Editar / Ajustar Parcelas
                                 </button>
-                                <button type="button" onclick="togglePaidStatus(${Number(t.id)})" class="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition notranslate whitespace-nowrap ${t.paid ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'}" translate="no">
+                                <button type="button" onclick="togglePaidStatus(${Number(t.id)})" class="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition notranslate whitespace-nowrap ${t.paid ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'}" translate="no">
                                     <i data-lucide="${t.paid ? 'check-check' : 'check'}" class="w-3 h-3"></i>
                                     <span class="notranslate" translate="no">${t.paid ? (t.reconciledWithStatement ? '✓ Conciliada' : '✓ Parcela Paga') : 'Pagar Parcela'}</span>
                                 </button>
@@ -11858,7 +11858,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                             </p>
                         </div>
                         <button type="button" onclick="selectReconciliationSuggestion('${escapeJsAttr(cand.fitid)}', ${Number(cand.amount) || 0}, '${escapeJsAttr(cand.date)}')"
-                            class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${isSelected ? 'bg-emerald-600 text-white' : 'bg-[#FF2E4D] hover:bg-[#E61937] text-white'}">
+                            class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 ${isSelected ? 'bg-emerald-700 text-white' : 'bg-[#D31D38] hover:bg-[#B8162F] text-white'}">
                             ${isSelected ? '✓ Vinculado' : 'Vincular e usar valor real'}
                         </button>
                     </div>
@@ -13814,7 +13814,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 btnExp.className = 'py-2 rounded-lg text-xs font-bold bg-rose-600 text-white shadow';
                 btnInc.className = 'py-2 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400';
             } else {
-                btnInc.className = 'py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow';
+                btnInc.className = 'py-2 rounded-lg text-xs font-bold bg-emerald-700 text-white shadow';
                 btnExp.className = 'py-2 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400';
             }
             togglePaidDateField();
@@ -14794,7 +14794,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                                 </div>
                                 <div class="flex items-center gap-2 self-end sm:self-auto">
                                     ${isIncomingPending ? `
-                                        <button type="button" onclick="respondFamilyInvite('${escapeJsAttr(link.id)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold">
+                                        <button type="button" onclick="respondFamilyInvite('${escapeJsAttr(link.id)}', true)" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold">
                                             Aceitar
                                         </button>
                                     ` : ''}
