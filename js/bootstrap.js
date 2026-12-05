@@ -103,6 +103,11 @@
             budgetsScript.defer = true;
             budgetsScript.src = `js/budgets.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(budgetsScript);
+
+            const exportScript = document.createElement('script');
+            exportScript.defer = true;
+            exportScript.src = `js/reports-export.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(exportScript);
         };
         document.body.appendChild(script);
     }

@@ -77,6 +77,7 @@ function runBuild() {
         'js/cashflow-overview.js',
         'js/ai-advisor.js',
         'js/budgets.js',
+        'js/reports-export.js',
         'js/bootstrap.js',
         'js/finance-core.js',
         'js/icons.js'

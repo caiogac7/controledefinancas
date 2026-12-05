@@ -6,7 +6,7 @@ Acesso ao Supabase (`ncpdgcxoziekwuralwzx`): ativo via MCP; snapshot inicial sal
 ## Checklist dos 6 Itens
 
 - [x] **1. Limites por categoria (`category_budgets` + `js/budgets.js`)** — concl., 34/34 testes passando
-- [ ] **2. Relatório PDF e Excel (`js/reports-export.js`, carregamento sob demanda)**
+- [x] **2. Relatório PDF e Excel (`js/reports-export.js`, carregamento sob demanda)** — concl., 36/36 testes passando
 - [ ] **3. Projeção de saldo (`projectDailyBalance` em `js/finance-core.js` + `js/balance-projection.js`)**
 - [ ] **4. Gasto por foto/áudio (`api/parse-expense.js` + `js/quick-capture.js`)**
 - [ ] **5. Resumo diário (`daily_summaries` + `api/daily-summary.js` + Cron Vercel)**

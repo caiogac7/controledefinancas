@@ -1292,18 +1292,22 @@
                             <h3 class="text-base sm:text-lg md:text-xl font-extrabold mt-0.5 tracking-tight leading-snug">Relatórios & Análise — <span id="rep-month-title" class="text-emerald-300">Nov 2026</span></h3>
                             <p class="hidden sm:block text-xs text-slate-200 mt-1 max-w-xl">Indicadores de comprometimento de renda, divisão de custos fixos vs. parcelados, ranking de gastos e evolução anual.</p>
                         </div>
-                        <div class="grid grid-cols-3 sm:flex sm:items-center gap-2 w-full md:w-auto no-print">
-                            <button onclick="window.print()" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-xl text-xs font-extrabold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
-                                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
-                                <span>PDF</span>
+                        <div class="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 w-full md:w-auto no-print">
+                            <button type="button" onclick="window.FinanReportsExport && window.FinanReportsExport.downloadPDF()" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-xl text-xs font-extrabold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                                <i data-lucide="file-text" class="w-3.5 h-3.5 text-[#D31D38]"></i>
+                                <span>Baixar PDF</span>
+                            </button>
+                            <button type="button" onclick="window.FinanReportsExport && window.FinanReportsExport.downloadExcel()" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                                <span>Baixar Excel</span>
                             </button>
                             <button onclick="exportCSV(false)" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-[#D31D38] hover:bg-[#B8162F] text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 border border-white/20 transition active:scale-95">
                                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                                <span>Mês</span>
+                                <span>CSV Mês</span>
                             </button>
-                            <button onclick="exportCSV(true)" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
-                                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
-                                <span>Geral</span>
+                            <button onclick="exportCSV(true)" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 border border-white/10 transition active:scale-95">
+                                <i data-lucide="table" class="w-3.5 h-3.5"></i>
+                                <span>CSV Geral</span>
                             </button>
                         </div>
                     </div>
