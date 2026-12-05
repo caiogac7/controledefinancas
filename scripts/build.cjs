@@ -79,6 +79,7 @@ function runBuild() {
         'js/budgets.js',
         'js/reports-export.js',
         'js/balance-projection.js',
+        'js/quick-capture.js',
         'js/bootstrap.js',
         'js/finance-core.js',
         'js/icons.js'

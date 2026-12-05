@@ -113,6 +113,11 @@
             projScript.defer = true;
             projScript.src = `js/balance-projection.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(projScript);
+
+            const qcScript = document.createElement('script');
+            qcScript.defer = true;
+            qcScript.src = `js/quick-capture.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(qcScript);
         };
         document.body.appendChild(script);
     }
