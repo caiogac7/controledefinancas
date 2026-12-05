@@ -1,4 +1,4 @@
-const { applySecureCors } = require('./_security');
+const { applySecureCors, verifyPluggyItemOwnership } = require('./_security');
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
 
@@ -1301,10 +1301,16 @@ async function handler(req, res) {
 
         const pluggyClient = createPluggyRestClient(pluggyApiKey);
 
-        // 1. Busca Metadados Iniciais da Conexão (Item) e valida posse fail-closed
+        // 1. Busca Metadados Iniciais da Conexão (Item) e valida posse fail-closed (suporta MeuPluggy sem clientUserId via vínculo no banco)
         currentStep = 'pluggy_fetch_item';
         let itemData = await pluggyClient.fetchItem(String(itemId));
-        if (!itemData || !itemData.clientUserId || String(itemData.clientUserId) !== String(user.id)) {
+        const ownsItem = await verifyPluggyItemOwnership({
+            itemData,
+            itemId: String(itemId),
+            userId: user.id,
+            authHeader: req.headers?.authorization
+        });
+        if (!ownsItem) {
             return res.status(403).json({ ok: false, step: currentStep, error: 'Acesso negado a esta conexão bancária', erro: 'Acesso negado a esta conexão bancária' });
         }
 

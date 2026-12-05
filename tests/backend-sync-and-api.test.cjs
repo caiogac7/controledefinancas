@@ -346,3 +346,61 @@ test('pluggy-connect-token e pluggy-sync bloqueiam itemId sem dono ou de outro u
         else process.env.PLUGGY_CLIENT_SECRET = prevSec;
     }
 });
+
+test('verifyPluggyItemOwnership libera MeuPluggy sem clientUserId vinculado ao usuário e bloqueia terceiros', async () => {
+    const { verifyPluggyItemOwnership } = require('../api/_security.js');
+    const origFetch = global.fetch;
+
+    global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes('/rest/v1/banks') && u.includes('pluggy_item_id=eq.meupluggy-item-1')) {
+            return { ok: true, json: async () => [{ id: 'bank_mp_1' }] };
+        }
+        if (u.includes('/rest/v1/banks')) {
+            return { ok: true, json: async () => [] };
+        }
+        if (u.includes('/rest/v1/profiles') && u.includes('id=eq.user-owner-123')) {
+            return {
+                ok: true,
+                json: async () => [{ settings_json: { pluggyItems: [{ id: 'meupluggy-item-profile-2' }] } }]
+            };
+        }
+        return { ok: true, json: async () => [] };
+    };
+
+    try {
+        // 1. MeuPluggy sem clientUserId, vinculado na tabela banks -> autorizado
+        assert.equal(await verifyPluggyItemOwnership({
+            itemData: { id: 'meupluggy-item-1', clientUserId: null },
+            itemId: 'meupluggy-item-1',
+            userId: 'user-owner-123',
+            authHeader: 'Bearer jwt-valido'
+        }), true);
+
+        // 2. MeuPluggy sem clientUserId, vinculado no settings_json.pluggyItems -> autorizado
+        assert.equal(await verifyPluggyItemOwnership({
+            itemData: { id: 'meupluggy-item-profile-2', clientUserId: null },
+            itemId: 'meupluggy-item-profile-2',
+            userId: 'user-owner-123',
+            authHeader: 'Bearer jwt-valido'
+        }), true);
+
+        // 3. Item sem clientUserId sem vínculo em lugar nenhum -> bloqueado (fail-closed)
+        assert.equal(await verifyPluggyItemOwnership({
+            itemData: { id: 'item-desconhecido', clientUserId: null },
+            itemId: 'item-desconhecido',
+            userId: 'user-owner-123',
+            authHeader: 'Bearer jwt-valido'
+        }), false);
+
+        // 4. Item cujo clientUserId pertence a outro usuário -> bloqueado mesmo se consultado
+        assert.equal(await verifyPluggyItemOwnership({
+            itemData: { id: 'meupluggy-item-1', clientUserId: 'outro-usuario-999' },
+            itemId: 'meupluggy-item-1',
+            userId: 'user-owner-123',
+            authHeader: 'Bearer jwt-valido'
+        }), false);
+    } finally {
+        global.fetch = origFetch;
+    }
+});

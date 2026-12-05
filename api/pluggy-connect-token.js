@@ -1,4 +1,4 @@
-const { applySecureCors, verifySupabaseUserJwt } = require('./_security');
+const { applySecureCors, verifySupabaseUserJwt, verifyPluggyItemOwnership } = require('./_security');
 
 /**
  * POST /api/pluggy-connect-token
@@ -83,7 +83,13 @@ module.exports = async function handler(req, res) {
         });
       }
       const itemData = await itemCheckResp.json();
-      if (!itemData?.clientUserId || String(itemData.clientUserId) !== String(authCheck.user.id)) {
+      const ownsItem = await verifyPluggyItemOwnership({
+        itemData,
+        itemId: requestedItemId,
+        userId: authCheck.user.id,
+        authHeader: req.headers?.authorization
+      });
+      if (!ownsItem) {
         return res.status(403).json({
           error: 'Acesso negado: esta conexão bancária pertence a outro usuário.',
           erro: 'Acesso negado: esta conexão bancária pertence a outro usuário.'

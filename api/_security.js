@@ -179,10 +179,68 @@ function verifyWebhookAuth(req, expectedSecret) {
     return { ok: false, reason: 'invalid_credentials' };
 }
 
+/**
+ * Valida a posse de um item Pluggy (fail-closed):
+ * - Quando clientUserId está presente na Pluggy, exige correspondência exata com userId.
+ * - Quando ausente (conexões MeuPluggy / legadas), confirma o vínculo no Supabase do próprio usuário
+ *   via banks.pluggy_item_id ou profiles.settings_json.pluggyItems usando o JWT do chamador.
+ */
+async function verifyPluggyItemOwnership({ itemData, itemId, userId, authHeader }) {
+    if (!itemData || !userId || !itemId) return false;
+
+    if (itemData.clientUserId) {
+        return String(itemData.clientUserId) === String(userId);
+    }
+
+    const auth = String(authHeader || '').trim();
+    if (!auth) return false;
+
+    const supabaseUrl = sanitizeEnvUrl(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL, DEFAULT_SUPABASE_URL);
+    const supabaseAnonKey = String(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON).trim();
+    const headers = {
+        'apikey': supabaseAnonKey,
+        'Authorization': auth
+    };
+    const safeUserId = encodeURIComponent(String(userId));
+    const safeItemId = encodeURIComponent(String(itemId));
+
+    try {
+        const banksResp = await fetch(
+            `${supabaseUrl}/rest/v1/banks?select=id&user_id=eq.${safeUserId}&pluggy_item_id=eq.${safeItemId}&limit=1`,
+            { headers }
+        );
+        if (banksResp.ok) {
+            const rows = await banksResp.json().catch(() => null);
+            if (Array.isArray(rows) && rows.length > 0) return true;
+        }
+    } catch {
+        // Continua para verificação secundária no perfil; em caso de falha retorna false (fail-closed)
+    }
+
+    try {
+        const profResp = await fetch(
+            `${supabaseUrl}/rest/v1/profiles?select=settings_json&id=eq.${safeUserId}&limit=1`,
+            { headers }
+        );
+        if (profResp.ok) {
+            const profs = await profResp.json().catch(() => null);
+            const pluggyItems = profs?.[0]?.settings_json?.pluggyItems;
+            if (Array.isArray(pluggyItems) && pluggyItems.some(x => x && String(x.itemId || x.id) === String(itemId))) {
+                return true;
+            }
+        }
+    } catch {
+        return false;
+    }
+
+    return false;
+}
+
 module.exports = {
     applySecureCors,
     getAllowedOrigins,
     verifySupabaseUserJwt,
+    verifyPluggyItemOwnership,
     verifyWebhookAuth,
     timingSafeCompare
 };
