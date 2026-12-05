@@ -8820,14 +8820,19 @@ function openBankModal() {
                 const localBackup = localStorage.getItem(`financas_backup_${profile.id}`);
                 if (localBackup) localList = normalizeTransactionList(JSON.parse(localBackup) || []);
             } catch {}
-            if (jsonList.length >= relList.length && jsonList.length >= localList.length && jsonList.length > 0) {
-                rawList = jsonList;
-            } else if (relList.length >= localList.length && relList.length > 0) {
+            // A tabela relacional public.transactions (relList) é a fonte autoritativa.
+            // Nunca permitir que localStorage antigo com mais itens (ex.: duplicatas já removidas) sobrescreva o servidor.
+            if (relList.length > 0) {
                 rawList = relList;
+                try {
+                    localStorage.setItem(`financas_backup_${profile.id}`, JSON.stringify(relList));
+                } catch {}
+            } else if (jsonList.length > 0) {
+                rawList = jsonList;
             } else if (localList.length > 0) {
                 rawList = localList;
             } else {
-                rawList = jsonList.length > 0 ? jsonList : relList;
+                rawList = [];
             }
 
             // Mescla estado autoritativo da tabela relacional public.transactions sobre jsonList/localList (evita perder conciliações gravadas via RPC no F5)
