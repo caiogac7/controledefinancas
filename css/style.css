@@ -574,3 +574,18 @@ body.privacy-active .privacy-sensitive {
 .no-scrollbar::-webkit-scrollbar {
     display: none;
 }
+
+/* ==========================================================================
+   ACESSIBILIDADE WCAG AA (CONTRASTE DE DESPESAS E ALERTAS NO MODO DARK)
+   ========================================================================== */
+html.dark #transactions-list .text-rose-500,
+html.dark #transactions-list .text-rose-600,
+html.dark #transactions-list .text-\[\#FF2E4D\],
+html.dark #payables-grouped-list .text-\[\#FF2E4D\],
+html.dark .pluggy-tx-row .text-rose-500 {
+    color: #ff6b81 !important;
+}
+
+html.dark #card-expense {
+    color: #ff5c77 !important;
+}

@@ -320,8 +320,11 @@
                     <div class="flex items-center gap-2 flex-wrap">
                         <input id="cb-limit-${idx}" type="text" inputmode="decimal" value="${val}" data-initial-val="${val}" placeholder="Limite (R$)"
                             class="cb-limit-input w-28 min-h-[38px] px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-extrabold text-white">
-                        <input id="cb-thr-${idx}" type="number" min="1" max="100" value="${thr}" data-initial-thr="${thr}" title="% de alerta"
-                            class="w-16 min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-amber-300 text-center">
+                        <div class="inline-flex items-center gap-1">
+                            <input id="cb-thr-${idx}" type="number" min="1" max="100" value="${thr}" data-initial-thr="${thr}" title="% de alerta"
+                                class="w-16 min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-amber-300 text-center">
+                            <span class="text-[11px] font-bold text-slate-400">%</span>
+                        </div>
                         <button type="button" data-budget-cat="${escapeSafe(catName)}" data-budget-idx="${idx}"
                             class="btn-save-category-budget min-h-[38px] px-3 py-1 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-extrabold transition">
                             Salvar

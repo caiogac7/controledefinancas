@@ -6362,9 +6362,9 @@ function openBankModal() {
                 if (isUpdating) {
                     statusBadge = `<span class="px-2 py-0.5 rounded-full bg-rose-950/40 text-rose-300 border border-rose-800/30 text-rose-300 text-[10px] font-bold animate-pulse">⏳ Extraindo transações...</span>`;
                 } else if (isOk) {
-                    statusBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">● Sincronizado</span>`;
+                    statusBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 flex-shrink-0">● Sincronizado</span>`;
                 } else {
-                    statusBadge = `<span class="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 text-[10px] font-bold">● ${escapeHtml(item.status)}</span>`;
+                    statusBadge = `<span class="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 flex-shrink-0">● ${escapeHtml(item.status)}</span>`;
                 }
 
                 const accSummaryHtml = Array.isArray(item.accountsSummary) && item.accountsSummary.length > 0
@@ -15377,9 +15377,11 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         // CONTAS INTEGRADAS / FAMÍLIA (OPCIONAL: ESPOSA, FILHOS, SÓCIOS)
         // ==========================================================
         let isSyncingFamilyLinks = false;
+        let lastFamilyLinksLoadedAt = 0;
         async function loadFamilyAccountLinks(silent = false) {
             if (!currentUser?.id || !currentUser?.email) return;
             if (isSyncingFamilyLinks) return;
+            if (silent && (Date.now() - lastFamilyLinksLoadedAt) < 30000) return;
             isSyncingFamilyLinks = true;
             const myEmail = String(currentUser.email).trim().toLowerCase();
 
@@ -15405,6 +15407,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
                 if (!error && Array.isArray(data)) {
                     familyLinks = data.filter(row => row.status !== 'revoked' && row.status !== 'rejected');
+                    lastFamilyLinksLoadedAt = Date.now();
                 } else {
                     const localRaw = localStorage.getItem(`financas_family_links_${currentUser.id}`);
                     familyLinks = localRaw ? (JSON.parse(localRaw) || []) : [];

@@ -205,19 +205,19 @@
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Receitas Previstas</span>
                     <strong class="text-sm font-black text-emerald-400 tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.totalIncome)}</strong>
                 </div>
-                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5">
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 min-w-0">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Já Comprometido</span>
                     <strong class="text-sm font-black text-[#FF5C77] tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.totalExpense)}</strong>
-                    <span class="text-[10px] text-slate-400 block truncate mt-0.5" title="${escapeSafe(expenseSub)}">${escapeSafe(expenseSub)}</span>
+                    <span class="text-[10px] text-slate-400 block leading-tight break-words mt-0.5">${escapeSafe(expenseSub)}</span>
                 </div>
-                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5">
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 min-w-0">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Saldo Previsto</span>
                     <strong class="text-sm font-black ${preview.netBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.netBalance)}</strong>
                 </div>
-                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 flex flex-col justify-between">
-                    <div class="flex items-center justify-between gap-2">
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 flex flex-col justify-between min-w-0">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 min-w-0">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Comprometimento</span>
-                        <strong class="text-xs font-black text-white tabular-nums">${preview.commitmentPct}%</strong>
+                        <strong class="text-sm sm:text-xs font-black text-white tabular-nums">${preview.commitmentPct}%</strong>
                     </div>
                     <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden mt-2">
                         <div class="h-full rounded-full bg-gradient-to-r ${barColor} transition-all duration-300" style="width: ${barWidth}%"></div>
@@ -255,3 +255,4 @@
         renderNextMonthPreviewCard
     };
 }));
+
