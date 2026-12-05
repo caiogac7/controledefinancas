@@ -931,6 +931,46 @@
         };
     }
 
+    function generateUniqueSeriesId() {
+        try {
+            if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                return `series_uid_${crypto.randomUUID()}`;
+            }
+        } catch (_) {}
+        const rand = Math.random().toString(36).slice(2, 10);
+        return `series_uid_${Date.now().toString(36)}_${rand}`;
+    }
+
+    function isLegacySharedSeriesId(seriesId) {
+        const s = String(seriesId || '').trim();
+        if (!s) return true;
+        return /^series_(exp|inc)_/i.test(s);
+    }
+
+    /**
+     * Resolve a chave canônica de agrupamento de uma compra parcelada:
+     * - Compras com seriesId único (UUID) são agrupadas estritamente pelo próprio ID (zero colisão mesmo com nome/valor idênticos).
+     * - Compras legadas (series_exp_* / series_inc_* / vazias) são diferenciadas por nome + total de parcelas + conta + valor.
+     */
+    function resolveInstallmentSeriesKey(tx) {
+        const rawSid = String(tx?.seriesId || tx?.series_id || '').trim();
+        if (rawSid && !isLegacySharedSeriesId(rawSid)) {
+            return `uid:${rawSid}`;
+        }
+        const typeKey = tx?.type === 'income' ? 'income' : 'expense';
+        const cleanDesc = String(tx?.desc || tx?.description || '')
+            .replace(/\s*\(\d+\/\d+\)\s*$/, '')
+            .trim()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+        const m = String(tx?.inst || tx?.installment || '').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+        const tot = m ? Number(m[2]) : 1;
+        const bankKey = String(tx?.bankId || tx?.bank_id || 'bank_geral');
+        const amtBucket = Math.round(Number(tx?.amount || 0));
+        return `legacy:${typeKey}|${cleanDesc}|tot:${tot}|bank:${bankKey}|amt:${amtBucket}`;
+    }
+
     return {
         round2,
         normalizeCategoryLabel,
@@ -947,6 +987,9 @@
         computePayablesWindows,
         computeFixedExpensesSummary,
         computeCategoryBudgetProgress,
-        projectDailyBalance
+        projectDailyBalance,
+        generateUniqueSeriesId,
+        isLegacySharedSeriesId,
+        resolveInstallmentSeriesKey
     };
 }));

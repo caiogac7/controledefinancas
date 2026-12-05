@@ -635,7 +635,7 @@
             cleanTx.forEach(t => {
                 const m = String(t.inst || '').match(/^(\d+)\s*\/\s*(\d+)$/);
                 if (m && !t.isInitialBalance && !t.isBalanceAdjustment) {
-                    const gKey = `${t.type}|${normalizeSeriesName(t.desc)}|${m[2]}`;
+                    const gKey = window.FinanCore.resolveInstallmentSeriesKey(t);
                     if (!instGroups.has(gKey)) instGroups.set(gKey, []);
                     instGroups.get(gKey).push({ tx: t, cur: Number(m[1]), tot: Number(m[2]) });
                 } else {
@@ -1632,6 +1632,7 @@
                     const totNum = Number(instMatch[2]);
 
                     if (curNum >= 1 && totNum > curNum && totNum <= 72) {
+                        const sourceSeriesKey = window.FinanCore.resolveInstallmentSeriesKey(t);
                         for (let step = 1; curNum + step <= totNum; step++) {
                             const nextNum = curNum + step;
                             const targetMonth = addMonthsToKey(t.month, step);
@@ -1640,7 +1641,7 @@
                             const alreadyHasInMonth = txList.some(existing =>
                                 existing.month === targetMonth &&
                                 existing.type === t.type &&
-                                normalizeSeriesName(existing.desc) === baseKey
+                                window.FinanCore.resolveInstallmentSeriesKey(existing) === sourceSeriesKey
                             );
 
                             if (!alreadyHasInMonth) {
@@ -1705,14 +1706,24 @@
             const totNum = Number(instMatch[2]);
             const baseDesc = getBaseDescription(anchorTx.desc);
             const baseKey = normalizeSeriesName(baseDesc);
-            const matchKey = oldSeriesKey || baseKey;
-            const seriesId = buildSeriesId(anchorTx.type, baseDesc);
+            const seriesId = anchorTx.seriesId && String(anchorTx.seriesId).trim()
+                ? String(anchorTx.seriesId).trim()
+                : window.FinanCore.generateUniqueSeriesId();
+            anchorTx.seriesId = seriesId;
+            const targetSeriesKey = window.FinanCore.resolveInstallmentSeriesKey(anchorTx);
+            const matchSeries = (t) => {
+                if (!t || t.type !== anchorTx.type) return false;
+                if (window.FinanCore.resolveInstallmentSeriesKey(t) === targetSeriesKey) return true;
+                if (oldSeriesKey && window.FinanCore.isLegacySharedSeriesId(seriesId)) {
+                    return normalizeSeriesName(t.desc) === oldSeriesKey && String(t.inst || '').endsWith('/' + totNum);
+                }
+                return false;
+            };
             ensureMonthExists(anchorTx.month);
 
             // Remove parcelas excedentes se o total diminuiu (ex: mudou de 10x para 5x)
             transactions = transactions.filter(t => {
-                const tKey = normalizeSeriesName(t.desc);
-                if (t.type !== anchorTx.type || (tKey !== baseKey && tKey !== matchKey)) return true;
+                if (!matchSeries(t)) return true;
                 if (t.month <= anchorTx.month) return true;
                 const m = String(t.inst || '').match(/^(\d+)\s*\/\s*(\d+)$/);
                 if (m && Number(m[1]) > totNum) return false;
@@ -1729,9 +1740,7 @@
                 ensureMonthExists(targetMonth);
 
                 const existingIdx = transactions.findIndex(t =>
-                    t.month === targetMonth &&
-                    t.type === anchorTx.type &&
-                    (normalizeSeriesName(t.desc) === baseKey || normalizeSeriesName(t.desc) === matchKey)
+                    t.month === targetMonth && matchSeries(t)
                 );
 
                 if (existingIdx !== -1) {
@@ -7806,6 +7815,12 @@ function openBankModal() {
         }
 
         function findRelatedSeries(originalTx) {
+            if (!originalTx) return [];
+            const isInstOrUid = /^\d+\s*\/\s*\d+$/.test(String(originalTx.inst || '').trim()) || !window.FinanCore.isLegacySharedSeriesId(originalTx.seriesId);
+            if (isInstOrUid) {
+                const targetKey = window.FinanCore.resolveInstallmentSeriesKey(originalTx);
+                return transactions.filter(t => t.type === originalTx.type && window.FinanCore.resolveInstallmentSeriesKey(t) === targetKey);
+            }
             const origKey = normalizeSeriesName(originalTx.desc);
             return transactions.filter(t => t.type === originalTx.type && normalizeSeriesName(t.desc) === origKey);
         }
@@ -12327,30 +12342,21 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
         // Calcula valores reais olhando cada parcela futura e passada na base de dados (sem multiplicar cegamente o valor do mês atual)
         function getInstallmentSeriesCompositeKey(tx) {
-            const m = String(tx?.inst || '').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
-            const tot = m ? Number(m[2]) : 1;
-            const bankKey = String(tx?.bankId || tx?.bank_id || 'bank_geral');
-            const amtBucket = Math.round(Number(tx?.amount || 0));
-            return `${normalizeSeriesName(tx?.desc)}|tot:${tot}|bank:${bankKey}|amt:${amtBucket}`;
+            return window.FinanCore.resolveInstallmentSeriesKey(tx);
         }
 
         function computeInstallmentSeriesMetrics(txItem, currentMonthKey) {
             const [curRaw, totRaw] = String(txItem.inst || '1/1').split('/').map(Number);
             const cur = Math.max(1, curRaw || 1);
             const tot = Math.max(cur, totRaw || 1);
-            const baseKey = normalizeSeriesName(txItem.desc);
-            const itemBankId = String(txItem.bankId || txItem.bank_id || 'bank_geral');
-            const itemAmount = Number(txItem.amount || 0);
+            const targetSeriesKey = window.FinanCore.resolveInstallmentSeriesKey(txItem);
 
-            const siblings = transactions.filter(s => {
-                if (!s || s.type !== txItem.type) return false;
-                if (normalizeSeriesName(s.desc) !== baseKey) return false;
-                const m = String(s.inst || '').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
-                if (!m || Number(m[2]) !== tot) return false;
-                const sBankId = String(s.bankId || s.bank_id || 'bank_geral');
-                if (itemBankId && sBankId && sBankId !== itemBankId) return false;
-                return Math.abs((Number(s.amount) || 0) - itemAmount) <= 1.00;
-            });
+            const siblings = transactions.filter(s =>
+                s &&
+                s.type === txItem.type &&
+                /^\d+\s*\/\s*\d+$/.test(String(s.inst || '').trim()) &&
+                window.FinanCore.resolveInstallmentSeriesKey(s) === targetSeriesKey
+            );
 
             const byInstNum = new Map();
             const byMonthKey = new Map();
@@ -14796,6 +14802,9 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             ensureMonthExists(payload.month);
 
             if (!existingId) {
+                if (formattedInst !== 'Única' && !payload.seriesId) {
+                    payload.seriesId = window.FinanCore.generateUniqueSeriesId();
+                }
                 transactions.push(payload);
 
                 if (autoProject && formattedInst !== 'Única') {

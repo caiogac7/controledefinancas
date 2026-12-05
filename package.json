@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "node scripts/build.cjs && node server.js",
     "start": "node server.js",
-    "test": "node --test tests/finance-core.test.cjs tests/security.test.cjs tests/backend-sync-and-api.test.cjs tests/budgets.test.cjs tests/reports-export.test.cjs tests/balance-projection.test.cjs tests/parse-expense.test.cjs tests/daily-summary.test.cjs tests/whatsapp-webhook.test.cjs",
+    "test": "node --test tests/finance-core.test.cjs tests/security.test.cjs tests/backend-sync-and-api.test.cjs tests/budgets.test.cjs tests/reports-export.test.cjs tests/balance-projection.test.cjs tests/parse-expense.test.cjs tests/daily-summary.test.cjs tests/whatsapp-webhook.test.cjs tests/installment-series.test.cjs",
     "build": "node scripts/build.cjs"
   },
   "dependencies": {
