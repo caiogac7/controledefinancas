@@ -23,3 +23,7 @@ Acesso ao Supabase (`ncpdgcxoziekwuralwzx`): ativo via MCP; snapshot inicial sal
 - Incluído commit prévio `fix: restaurar selecao multipla em despesas (v45)` na branch `feat/pacote-melhorias` para preservar trabalho já testado sem tocar na `main`.
 - Todos os módulos JS novos serão carregados via `js/bootstrap.js` após `app.js` e incluídos em `scripts/build.cjs`.
 - Respostas de webhook WhatsApp são enviadas em texto simples dentro da janela de 24h (sem templates) apenas para o número autorizado em `WHATSAPP_ALLOWED_NUMBER`.
+
+## Resultado do Push
+- Branch enviada com sucesso: `origin/feat/pacote-melhorias` (`git push -u origin feat/pacote-melhorias` — `0` erros, `main` intacta).
+- Suíte de testes: `npm test` — 49/49 passando.
