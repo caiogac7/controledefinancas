@@ -33,13 +33,13 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v44" defer></script>
+    <script src="js/icons.js?v=20261205_v45" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v44">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v45">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -584,6 +584,10 @@
                                             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                                             <input type="text" id="search-input" oninput="renderAll({ isMonthSwitch: true })" placeholder="Buscar gasto, conta..." class="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#FF2E4D]">
                                         </div>
+                                        <button type="button" onclick="toggleSelectAllVisibleTxs()" id="btn-batch-select-all" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition flex-shrink-0" title="Selecionar ou desmarcar títulos para pagar ou vincular em lote">
+                                            <i data-lucide="check-square" class="w-3.5 h-3.5 text-[#FF2E4D]"></i>
+                                            <span id="lbl-batch-select-all" class="lbl-batch-select-all">Selecionar Vários</span>
+                                        </button>
                                         <button type="button" onclick="const d=document.getElementById('tx-advanced-filters'); if(d) d.open=!d.open;" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition flex-shrink-0">
                                             <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-rose-400"></i>
                                             <span>Filtros</span>
@@ -614,9 +618,6 @@
                                             <button type="button" onclick="togglePaidBottomMode()" id="btn-sort-paid-mode" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Alternar entre manter pagos no final da lista ou misturados por dia">
                                                 <i data-lucide="arrow-down-narrow-wide" class="w-3.5 h-3.5"></i> <span id="lbl-sort-paid-mode">Pagos no Final</span>
                                             </button>
-                                            <button type="button" onclick="toggleSelectAllVisibleTxs()" id="btn-batch-select-all" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Selecionar ou desmarcar títulos para ações em lote">
-                                                <i data-lucide="check-square" class="w-3.5 h-3.5 text-rose-400"></i> <span id="lbl-batch-select-all">Selecionar Vários</span>
-                                            </button>
                                         </div>
                                     </div>
                                 </details>
@@ -638,9 +639,15 @@
                                 <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight">Contas a Pagar</h2>
                                 <p class="text-[11px] text-slate-400">Agrupado por vencimento com baixa e conciliação rápidas.</p>
                             </div>
-                            <button type="button" onclick="openTransactionModal()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
-                                <i data-lucide="plus" class="w-4 h-4"></i> Nova Despesa
-                            </button>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <button type="button" onclick="toggleSelectAllVisibleTxs()" class="min-h-[42px] px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white text-xs font-extrabold flex items-center gap-1.5 transition">
+                                    <i data-lucide="check-square" class="w-4 h-4 text-[#FF2E4D]"></i>
+                                    <span class="lbl-batch-select-all">Selecionar Vários</span>
+                                </button>
+                                <button type="button" onclick="openTransactionModal()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
+                                    <i data-lucide="plus" class="w-4 h-4"></i> Nova Despesa
+                                </button>
+                            </div>
                         </div>
 
                         <div id="payables-window-pills" class="grid grid-cols-2 sm:grid-cols-6 gap-2"></div>
@@ -3661,8 +3668,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v44"></script>
-    <script src="js/bootstrap.js?v=20261205_v44"></script>
+    <script src="js/finance-core.js?v=20261205_v45"></script>
+    <script src="js/bootstrap.js?v=20261205_v45"></script>
 
 </body>
 </html>

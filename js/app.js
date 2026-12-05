@@ -10017,12 +10017,20 @@ function openBankModal() {
                             : Math.max(0, Number(t.pending_amount ?? (Number(t.total_amount ?? t.amount ?? 0) - Number(t.paid_amount ?? 0)))))
                         : Number(t.amount || 0);
                     const isPaidRow = secKey === 'paid';
+                    const canSelect = !isBill && t._isMine !== false;
+                    const isSelected = canSelect && selectedTxIds.has(Number(t.id));
+                    const selectCheckboxHtml = canSelect ? `
+                        <div class="flex items-center flex-shrink-0 pr-0.5" onclick="event.stopPropagation()">
+                            <input type="checkbox" data-tx-id="${Number(t.id)}" onchange="toggleTxSelection(${Number(t.id)}, this.checked)" class="batch-tx-checkbox w-4 h-4 rounded border-slate-700 bg-slate-900 text-[#FF2E4D] focus:ring-[#FF2E4D] cursor-pointer" ${isSelected ? 'checked' : ''} title="Selecionar para pagar ou vincular em lote">
+                        </div>
+                    ` : '';
                     const actionBtn = isBill
                         ? `<button type="button" onclick="switchView('banks')" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 text-xs font-extrabold whitespace-nowrap">Ver Fatura</button>`
                         : `<button type="button" onclick="togglePaidStatus(${Number(t.id)})" class="min-h-[38px] px-3 py-1.5 rounded-xl ${isPaidRow ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-emerald-700 hover:bg-emerald-800 text-white'} text-xs font-extrabold whitespace-nowrap transition">${isPaidRow ? '✓ Pago' : 'Pagar'}</button>`;
 
                     return `
-                        <div class="p-3 rounded-2xl bg-slate-900/60 border border-white/5 flex items-center justify-between gap-3">
+                        <div data-tx-row-id="${Number(t.id)}" class="pluggy-tx-row p-3 rounded-2xl border transition ${isSelected ? 'border-[#FF2E4D]/60 bg-[#FF2E4D]/10' : 'bg-slate-900/60 border-white/5'} flex items-center justify-between gap-2.5">
+                            ${selectCheckboxHtml}
                             <div onclick="${isBill ? `switchView('banks')` : `openEditTransaction(${Number(t.id)})`}" class="min-w-0 flex-1 cursor-pointer">
                                 <p class="text-xs sm:text-sm font-bold text-white truncate ${isPaidRow ? 'line-through opacity-75' : ''}">${escapeHtml(t.desc || 'Despesa')}</p>
                                 <p class="text-[11px] text-slate-400 truncate">Dia ${String(Number(t.day || 1)).padStart(2, '0')} • ${escapeHtml(formatCategoryWithEmoji(t.cat))}${bank ? ` • ${escapeHtml(formatSensitiveLabel(bank.name))}` : ''}</p>
@@ -10095,8 +10103,16 @@ function openBankModal() {
             listEl.innerHTML = summary.items.map(t => {
                 const bank = bankMap.get(String(t.bankId));
                 const isPaid = Boolean(t.paid);
+                const canSelect = t._isMine !== false;
+                const isSelected = canSelect && selectedTxIds.has(Number(t.id));
+                const selectCheckboxHtml = canSelect ? `
+                    <div class="flex items-center flex-shrink-0 pr-0.5" onclick="event.stopPropagation()">
+                        <input type="checkbox" data-tx-id="${Number(t.id)}" onchange="toggleTxSelection(${Number(t.id)}, this.checked)" class="batch-tx-checkbox w-4 h-4 rounded border-slate-700 bg-slate-900 text-[#FF2E4D] focus:ring-[#FF2E4D] cursor-pointer" ${isSelected ? 'checked' : ''} title="Selecionar para pagar ou vincular em lote">
+                    </div>
+                ` : '';
                 return `
-                    <div class="pluggy-card p-3 rounded-2xl border border-white/5 flex items-center justify-between gap-3">
+                    <div data-tx-row-id="${Number(t.id)}" class="pluggy-tx-row pluggy-card p-3 rounded-2xl border transition ${isSelected ? 'border-[#FF2E4D]/60 bg-[#FF2E4D]/10' : 'border-white/5'} flex items-center justify-between gap-2.5">
+                        ${selectCheckboxHtml}
                         <div onclick="openEditTransaction(${Number(t.id)})" class="min-w-0 flex-1 cursor-pointer">
                             <p class="text-xs sm:text-sm font-bold text-white truncate ${isPaid ? 'line-through opacity-75' : ''}">${escapeHtml(t.desc || 'Gasto Fixo')}</p>
                             <p class="text-[11px] text-slate-400 truncate">Dia ${String(Number(t.day || 1)).padStart(2, '0')} • ${escapeHtml(formatCategoryWithEmoji(t.cat))}${bank ? ` • ${escapeHtml(formatSensitiveLabel(bank.name))}` : ''}</p>
@@ -13333,6 +13349,23 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         let currentBatchTotalAmt = 0;
         let showAllBankStatementsInBatchQuickPay = false;
 
+        function syncTxRowHighlight(numId, checked) {
+            const rows = [
+                document.getElementById(`tx-row-${numId}`),
+                ...Array.from(document.querySelectorAll(`[data-tx-row-id="${numId}"]`))
+            ].filter(Boolean);
+            rows.forEach(row => {
+                if (checked) {
+                    row.classList.add('border-[#FF2E4D]/60', 'bg-[#FF2E4D]/10');
+                } else {
+                    row.classList.remove('border-[#FF2E4D]/60', 'bg-[#FF2E4D]/10');
+                }
+            });
+            document.querySelectorAll(`.batch-tx-checkbox[data-tx-id="${numId}"]`).forEach(cb => {
+                cb.checked = Boolean(checked);
+            });
+        }
+
         function toggleTxSelection(id, checked) {
             const numId = Number(id);
             if (checked) {
@@ -13340,15 +13373,8 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             } else {
                 selectedTxIds.delete(numId);
             }
+            syncTxRowHighlight(numId, checked);
             updateBatchActionBarUI();
-            const row = document.getElementById(`tx-row-${numId}`);
-            if (row) {
-                if (checked) {
-                    row.classList.add('border-[#FF2E4D]/60', 'bg-[#FF2E4D]/10');
-                } else {
-                    row.classList.remove('border-[#FF2E4D]/60', 'bg-[#FF2E4D]/10');
-                }
-            }
         }
         window.toggleTxSelection = toggleTxSelection;
 
@@ -13364,18 +13390,28 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
         function toggleSelectAllVisibleTxs() {
             const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
-            const visibleTxs = getHomeVisibleTransactions(currentMonth.key)
-                .filter(t => !t.isConsolidatedBill && t._isMine !== false && !t.paid);
+            let targetIds = [];
 
-            const allSelected = visibleTxs.length > 0 && visibleTxs.every(t => selectedTxIds.has(Number(t.id)));
+            if (_activeViewName === 'payables' || _activeViewName === 'fixed') {
+                const sec = document.getElementById(`view-${_activeViewName}`);
+                if (sec) {
+                    targetIds = Array.from(sec.querySelectorAll('.batch-tx-checkbox[data-tx-id]'))
+                        .map(cb => Number(cb.getAttribute('data-tx-id')))
+                        .filter(id => Number.isFinite(id) && id > 0);
+                }
+            } else {
+                targetIds = getHomeVisibleTransactions(currentMonth.key)
+                    .filter(t => !t.isConsolidatedBill && t._isMine !== false && !t.paid)
+                    .map(t => Number(t.id));
+            }
+
+            const allSelected = targetIds.length > 0 && targetIds.every(id => selectedTxIds.has(id));
             if (allSelected) {
                 clearTxSelection();
             } else {
-                visibleTxs.forEach(t => selectedTxIds.add(Number(t.id)));
-                document.querySelectorAll('.batch-tx-checkbox').forEach(cb => { cb.checked = true; });
-                visibleTxs.forEach(t => {
-                    const row = document.getElementById(`tx-row-${Number(t.id)}`);
-                    if (row) row.classList.add('border-[#FF2E4D]/60', 'bg-[#FF2E4D]/10');
+                targetIds.forEach(id => {
+                    selectedTxIds.add(id);
+                    syncTxRowHighlight(id, true);
                 });
                 updateBatchActionBarUI();
             }
@@ -13386,7 +13422,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const bar = document.getElementById('batch-action-bar');
             const countBadge = document.getElementById('batch-selected-count');
             const sumEl = document.getElementById('batch-selected-sum');
-            const selectAllLbl = document.getElementById('lbl-batch-select-all');
+            const selectAllLbls = document.querySelectorAll('#lbl-batch-select-all, .lbl-batch-select-all');
             if (!bar) return;
 
             // Oculta a barra flutuante se a aba ativa for o Consultor IA (advisor)
@@ -13401,14 +13437,14 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
             if (selectedList.length === 0) {
                 bar.classList.add('hidden');
-                if (selectAllLbl) selectAllLbl.textContent = 'Selecionar Vários';
+                selectAllLbls.forEach(el => { el.textContent = 'Selecionar Vários'; });
                 return;
             }
 
             bar.classList.remove('hidden');
             if (countBadge) countBadge.textContent = `${selectedList.length} selecionado(s)`;
             if (sumEl) sumEl.textContent = formatBRL(total);
-            if (selectAllLbl) selectAllLbl.textContent = `Limpar Seleção (${selectedList.length})`;
+            selectAllLbls.forEach(el => { el.textContent = `Limpar Seleção (${selectedList.length})`; });
             if (typeof lucide !== 'undefined') lucide.createIcons();
         }
         window.updateBatchActionBarUI = updateBatchActionBarUI;
