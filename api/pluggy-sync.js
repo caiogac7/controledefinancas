@@ -1303,7 +1303,7 @@ async function handler(req, res) {
 
         // 1. Busca Metadados Iniciais da Conexão (Item) e valida posse fail-closed
         currentStep = 'pluggy_fetch_item';
-        const itemData = await pluggyClient.fetchItem(String(itemId));
+        let itemData = await pluggyClient.fetchItem(String(itemId));
         if (!itemData || !itemData.clientUserId || String(itemData.clientUserId) !== String(user.id)) {
             return res.status(403).json({ ok: false, step: currentStep, error: 'Acesso negado a esta conexão bancária', erro: 'Acesso negado a esta conexão bancária' });
         }
