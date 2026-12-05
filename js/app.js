@@ -2807,110 +2807,65 @@
             }
         }
 
-                function updateCardsInvoiceSummaryBanner(totalAmount, paidAmount, pendingAmount, perCardInvoices = []) {
+                function updateCardsInvoiceSummaryBanner(totalAmount, paidAmount, pendingAmount) {
             const summaryBox = document.getElementById('cards-invoice-summary');
             const totalInvoiceEl = document.getElementById('cards-invoice-total');
             const pendingEl = document.getElementById('cards-invoice-pending');
+            const pendingWrapEl = document.getElementById('cards-invoice-pending-wrap');
             const badgeEl = document.getElementById('cards-invoice-badge');
-            const paidSubEl = document.getElementById('cards-invoice-paid-sub');
-            const breakdownEl = document.getElementById('cards-invoice-breakdown');
 
             if (!summaryBox || !totalInvoiceEl) return;
 
             const tAmt = Number(Number(totalAmount || 0).toFixed(2));
-            const pAmt = Number(Number(paidAmount || 0).toFixed(2));
             const pendAmt = Number(Number(pendingAmount || 0).toFixed(2));
 
-            if (tAmt > 0 || (Array.isArray(perCardInvoices) && perCardInvoices.length > 0)) {
+            if (tAmt > 0) {
                 summaryBox.classList.remove('hidden');
                 totalInvoiceEl.textContent = formatBRL(tAmt);
 
-                if (pendingEl) pendingEl.textContent = formatBRL(pendAmt);
-
-                if (badgeEl) {
-                    if (pendAmt <= 0.009 && tAmt > 0) {
-                        badgeEl.classList.remove('hidden');
-                    } else {
-                        badgeEl.classList.add('hidden');
-                    }
-                }
-
-                if (paidSubEl) {
-                    if (pAmt > 0) {
-                        paidSubEl.textContent = `Abatido via pagamentos de fatura: ${formatBRL(pAmt)}`;
-                        paidSubEl.classList.remove('hidden');
-                    } else {
-                        paidSubEl.classList.add('hidden');
-                    }
-                }
-
-                if (breakdownEl) {
-                    if (Array.isArray(perCardInvoices) && perCardInvoices.length > 1) {
-                        breakdownEl.classList.remove('hidden');
-                        breakdownEl.innerHTML = perCardInvoices.map(item => {
-                            const isSettled = item.pending <= 0.009 && item.total > 0;
-                            const statusTxt = isSettled
-                                ? `<span class="text-emerald-300 font-bold">✓ Quitada</span>`
-                                : (item.pending > 0.009
-                                    ? `<span class="text-amber-300 font-bold">Falta ${formatBRL(item.pending)}</span>`
-                                    : `<span class="text-slate-400">Sem fatura</span>`);
-                            return `
-                                <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/5 min-w-0">
-                                    <span class="font-bold text-slate-200 truncate">${escapeHtml(formatSensitiveLabel(item.name))}</span>
-                                    <div class="flex items-center gap-2 flex-shrink-0 tabular-nums">
-                                        <span class="font-extrabold text-white">${formatBRL(item.total)}</span>
-                                        ${statusTxt}
-                                    </div>
-                                </div>
-                            `;
-                        }).join('');
-                    } else {
-                        breakdownEl.classList.add('hidden');
-                        breakdownEl.innerHTML = '';
-                    }
+                if (pendAmt > 0.009) {
+                    if (pendingEl) pendingEl.textContent = formatBRL(pendAmt);
+                    if (pendingWrapEl) pendingWrapEl.classList.remove('hidden');
+                    if (badgeEl) badgeEl.classList.add('hidden');
+                } else {
+                    if (pendingWrapEl) pendingWrapEl.classList.add('hidden');
+                    if (badgeEl) badgeEl.classList.remove('hidden');
                 }
             } else {
                 summaryBox.classList.add('hidden');
-                if (breakdownEl) {
-                    breakdownEl.classList.add('hidden');
-                    breakdownEl.innerHTML = '';
-                }
+                if (pendingWrapEl) pendingWrapEl.classList.add('hidden');
+                if (badgeEl) badgeEl.classList.add('hidden');
             }
         }
 
         function renderDashboardBankBalances() {
             const container = document.getElementById('dashboard-bank-balances');
-            const cardsSection = document.getElementById('dashboard-credit-cards-section');
-            const cardsContainer = document.getElementById('dashboard-credit-cards-balances');
             if (!container) return;
 
             const curMonthKey = MONTHS[currentMonthIndex]?.key || '2026-11';
             const effBanks = getEffectiveBanks();
-            const vaultBal = typeof computeVaultBalance === "function" ? computeVaultBalance() : 0;
 
             // Atualiza cabeçalho e visibilidade das ações conforme a visão ativa
             const headerTitle = document.getElementById('dashboard-banks-header-title');
             const actionsEl = document.getElementById('dashboard-banks-actions');
             if (headerTitle) {
                 if (!familySharingEnabled || activeFamilyView === 'individual') {
-                    headerTitle.textContent = 'Contas Bancárias';
+                    headerTitle.textContent = 'Contas & Cartões';
                     if (actionsEl) actionsEl.classList.remove('hidden');
                 } else if (activeFamilyView === 'joint') {
-                    headerTitle.textContent = 'Contas Bancárias Familiares';
+                    headerTitle.textContent = 'Contas & Cartões Familiares';
                     if (actionsEl) actionsEl.classList.remove('hidden');
                 } else {
                     const targetMem = (typeof familyMemberProfiles === 'object' && familyMemberProfiles) ? familyMemberProfiles[activeFamilyView] : null;
                     const memName = (targetMem?.name || 'Familiar').split(' ')[0];
-                    headerTitle.textContent = `Contas de ${memName}`;
+                    headerTitle.textContent = `Contas & Cartões de ${memName}`;
                     if (actionsEl) actionsEl.classList.add('hidden');
                 }
             }
 
             if (!effBanks || effBanks.length === 0) {
                 container.innerHTML = `<div class="col-span-full p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">Nenhuma conta bancária encontrada nesta visão.</div>`;
-                if (cardsContainer) cardsContainer.innerHTML = '';
-                if (cardsSection) cardsSection.classList.add('hidden');
-                updateCardsInvoiceSummaryBanner(0, 0, 0, []);
+                updateCardsInvoiceSummaryBanner(0, 0, 0);
                 return;
             }
 
@@ -2919,10 +2874,8 @@
             let totalPendentesCardsMes = 0;
             const cashBanksHtml = [];
             const creditCardsHtml = [];
-            const perCardInvoices = [];
 
             effBanks.forEach(b => {
-                const bId = String(b.id);
                 const isCredit = isCreditCardBank(b);
                 if (isCredit) {
                     b.type = 'Cartão de Crédito';
@@ -2932,7 +2885,7 @@
                 const isOpenFinance = Boolean(b.pluggyAccountId || (typeof b.id === 'string' && b.id.startsWith('bank_pluggy_')) || (Array.isArray(pluggyItems) && pluggyItems.length > 0));
 
                 if (isCredit) {
-                    // Fonte única: mesmo cálculo usado no banner "Fatura Consolidada do Cartão"
+                    // Fonte única: mesmo cálculo usado na pílula "Faturas"
                     const inv = getCardInvoiceForBank(b, curMonthKey);
                     const faturaTotal = inv.total;
                     const faturaPaga = inv.paid;
@@ -2941,12 +2894,6 @@
                     totalFaturasCardsMes += faturaTotal;
                     totalPagasCardsMes += faturaPaga;
                     totalPendentesCardsMes += faturaPendente;
-                    perCardInvoices.push({
-                        name: b.name || 'Cartão de Crédito',
-                        total: faturaTotal,
-                        paid: faturaPaga,
-                        pending: faturaPendente
-                    });
 
                     const limits = getCardLimits(b);
                     const hasInvoiceInMonth = faturaTotal > 0.009;
@@ -2970,13 +2917,14 @@
                             : (hasOpenBalanceNextCycle ? 'Fatura em processamento' : 'Sem pendências'));
 
                     creditCardsHtml.push(`
-                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0 snap-start">
+                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card !bg-gradient-to-br !from-[#1c1026] !via-[#141326] !to-[#221022] !border-rose-500/40 ring-1 ring-fuchsia-500/20 p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0 snap-start">
                             <div class="flex items-start justify-between gap-1.5 pb-1">
                                 <div class="flex items-center gap-2 min-w-0">
-                                    <div class="pluggy-chip" title="Cartão Inteligente"></div>
+                                    <div class="pluggy-chip" title="Cartão de Crédito"></div>
                                     <span class="text-[12px] sm:text-[13px] font-black text-slate-100 bank-name-wrap tracking-normal">${escapeHtml(formatSensitiveLabel(b.name))}</span>
                                 </div>
                                 <div class="flex items-center gap-1.5 flex-shrink-0 pt-0.5">
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[9px] font-black uppercase tracking-wider">Cartão</span>
                                     ${isOpenFinance ? `
                                         <span class="pluggy-live-pulse" title="Sincronização Ativa Pluggy Open Finance">
                                             <span class="ping"></span>
@@ -2988,7 +2936,7 @@
                             </div>
 
                             <div class="my-2">
-                                <span class="text-[10px] font-bold text-slate-400 block uppercase tracking-wider">Fatura de ${escapeHtml(MONTHS[currentMonthIndex]?.label || '')}</span>
+                                <span class="text-[10px] font-bold text-rose-200/80 block uppercase tracking-wider">Fatura de ${escapeHtml(MONTHS[currentMonthIndex]?.label || '')}</span>
                                 <p class="text-lg md:text-xl font-black text-white tracking-tight tabular-nums whitespace-nowrap">
                                     ${formatBRL(faturaTotal)}
                                 </p>
@@ -3032,9 +2980,9 @@
                                 </div>
                             ` : ''}
 
-                            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-1.5 border-t border-white/10 mt-1">
-                                <span class="text-[10px] text-slate-400 leading-snug">${cardFooterLeftText}</span>
-                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">💳 Fatura</span>
+                            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-1.5 border-t border-rose-500/20 mt-1">
+                                <span class="text-[10px] text-slate-300 leading-snug">${cardFooterLeftText}</span>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">💳 Fatura</span>
                             </div>
                         </div>
                     `);
@@ -3110,22 +3058,13 @@
                 `);
             });
 
-            container.innerHTML = cashBanksHtml.length > 0
-                ? cashBanksHtml.join('')
-                : `<div class="col-span-full p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">Nenhuma conta bancária corrente cadastrada nesta visão.</div>`;
+            const unifiedCardsHtml = [...cashBanksHtml, ...creditCardsHtml];
+            container.innerHTML = unifiedCardsHtml.length > 0
+                ? unifiedCardsHtml.join('')
+                : `<div class="col-span-full p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">Nenhuma conta ou cartão cadastrado nesta visão.</div>`;
 
-            if (cardsContainer && cardsSection) {
-                if (creditCardsHtml.length > 0) {
-                    cardsContainer.innerHTML = creditCardsHtml.join('');
-                    cardsSection.classList.remove('hidden');
-                } else {
-                    cardsContainer.innerHTML = '';
-                    cardsSection.classList.add('hidden');
-                }
-            }
-
-            // Sincroniza o banner "Fatura Consolidada dos Cartões" exatamente com os cards da tela
-            updateCardsInvoiceSummaryBanner(totalFaturasCardsMes, totalPagasCardsMes, totalPendentesCardsMes, perCardInvoices);
+            // Atualiza a pílula compacta de faturas no cabeçalho de Contas & Cartões
+            updateCardsInvoiceSummaryBanner(totalFaturasCardsMes, totalPagasCardsMes, totalPendentesCardsMes);
             if (window.lucide && typeof lucide.createIcons === 'function') {
                 lucide.createIcons();
             }
