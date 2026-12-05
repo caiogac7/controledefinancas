@@ -5,7 +5,7 @@ Acesso ao Supabase (`ncpdgcxoziekwuralwzx`): ativo via MCP; snapshot inicial sal
 
 ## Checklist dos 6 Itens
 
-- [ ] **1. Limites por categoria (`category_budgets` + `js/budgets.js`)**
+- [x] **1. Limites por categoria (`category_budgets` + `js/budgets.js`)** — concl., 34/34 testes passando
 - [ ] **2. Relatório PDF e Excel (`js/reports-export.js`, carregamento sob demanda)**
 - [ ] **3. Projeção de saldo (`projectDailyBalance` em `js/finance-core.js` + `js/balance-projection.js`)**
 - [ ] **4. Gasto por foto/áudio (`api/parse-expense.js` + `js/quick-capture.js`)**
@@ -13,7 +13,7 @@ Acesso ao Supabase (`ncpdgcxoziekwuralwzx`): ativo via MCP; snapshot inicial sal
 - [ ] **6. Webhook WhatsApp Cloud API (`api/whatsapp-webhook.js`)**
 
 ## Migrações Aplicadas & Rollbacks
-*(Será preenchido conforme cada migração for executada e verificada.)*
+- `sql/001_category_budgets.sql` (rollback: `sql/001_category_budgets_rollback.sql`): tabela `public.category_budgets`, `rowsecurity = true`, 4 policies `(select auth.uid()) = user_id`, testada com select autenticado.
 
 ## Decisões Registradas
 - Incluído commit prévio `fix: restaurar selecao multipla em despesas (v45)` na branch `feat/pacote-melhorias` para preservar trabalho já testado sem tocar na `main`.

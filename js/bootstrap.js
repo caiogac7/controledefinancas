@@ -98,6 +98,11 @@
             aiScript.defer = true;
             aiScript.src = `js/ai-advisor.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(aiScript);
+
+            const budgetsScript = document.createElement('script');
+            budgetsScript.defer = true;
+            budgetsScript.src = `js/budgets.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(budgetsScript);
         };
         document.body.appendChild(script);
     }
