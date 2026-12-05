@@ -2396,6 +2396,65 @@
                             finalSyncError = retryErr;
                         }
 
+                        // Recuperação automática para colisão de chave única (user_id, fitid):
+                        // realinha IDs locais com os IDs oficiais do banco para o mesmo fitid e deduplica o lote
+                        const fitidConflictMsg = String(finalSyncError?.message || '').toLowerCase();
+                        if (!txSavedOk && finalSyncError && (
+                            finalSyncError.code === '23505' ||
+                            fitidConflictMsg.includes('idx_transactions_user_fitid_unique') ||
+                            fitidConflictMsg.includes('duplicate key')
+                        )) {
+                            console.warn('[CloudDB] Colisão em fitid detectada (409/23505). Realinhando IDs pelo banco...');
+                            const { data: dbFitidRows } = await supabaseClient
+                                .from('transactions')
+                                .select('id, fitid')
+                                .eq('user_id', userId);
+                            const dbIdByFitid = new Map();
+                            if (Array.isArray(dbFitidRows)) {
+                                dbFitidRows.forEach(r => {
+                                    const f = String(r?.fitid || '').trim();
+                                    if (f && r?.id != null) dbIdByFitid.set(f, Number(r.id));
+                                });
+                            }
+
+                            const dedupRichMap = new Map();
+                            const dedupBaseMap = new Map();
+                            const seenFitidsAfterAlign = new Set();
+                            usedIds.clear();
+
+                            richTxRows.forEach((row, idx) => {
+                                const base = baseTxRows[idx];
+                                const fit = String(row.fitid || '').trim();
+                                if (fit && dbIdByFitid.has(fit)) {
+                                    const officialId = dbIdByFitid.get(fit);
+                                    row.id = officialId;
+                                    if (base) base.id = officialId;
+                                    if (transactionsArray[idx]) transactionsArray[idx].id = officialId;
+                                }
+                                if (fit) {
+                                    if (seenFitidsAfterAlign.has(fit)) return;
+                                    seenFitidsAfterAlign.add(fit);
+                                }
+                                const idNum = Number(row.id);
+                                dedupRichMap.set(idNum, row);
+                                if (base) dedupBaseMap.set(idNum, base);
+                                usedIds.add(idNum);
+                            });
+
+                            const dedupedRich = Array.from(dedupRichMap.values());
+                            const dedupedBase = Array.from(dedupBaseMap.values());
+                            richTxRows.length = 0;
+                            richTxRows.push(...dedupedRich);
+                            baseTxRows.length = 0;
+                            baseTxRows.push(...dedupedBase);
+
+                            const { error: fitRetryErr } = await supabaseClient
+                                .from('transactions')
+                                .upsert(sanitizePayloadForDb(dedupedRich), { onConflict: 'id' });
+                            txSavedOk = !fitRetryErr;
+                            finalSyncError = fitRetryErr;
+                        }
+
                         if (!txSavedOk) {
                             const { error: baseErr } = await supabaseClient.from('transactions').upsert(sanitizePayloadForDb(baseTxRows), { onConflict: 'id' });
                             txSavedOk = !baseErr;
