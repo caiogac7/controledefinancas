@@ -64,7 +64,7 @@
     }
 
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
-    const APP_CACHE_VERSION = '20261205_v40_unified_nav_drawer_shell';
+    const APP_CACHE_VERSION = '20261205_v41_dashboard_payables_strip';
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
         if (lastAppVer !== APP_CACHE_VERSION) {

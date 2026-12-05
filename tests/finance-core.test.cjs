@@ -386,3 +386,58 @@ test('Conta reserva/cofrinho isolada não contamina previsão do mês e adiantam
     // Previsto no mês considera apenas Saldo Atual (1000) + 300 (principal) - 750 (fatura pendente) = 550,00
     assert.equal(forecast.projectedEndOfMonthBalance, 550.00);
 });
+
+test('computePayablesWindows separa corretamente vencidas, hoje, próximos 7 dias, restante do mês e pagas no mês atual', () => {
+    const txs = [
+        { id: 1, type: 'expense', day: 2, amount: 150.00, paid: false },  // overdue (< 5)
+        { id: 2, type: 'expense', day: 5, amount: 220.50, paid: false },  // today (== 5)
+        { id: 3, type: 'expense', day: 9, amount: 300.00, paid: false },  // next7 (5 < 9 <= 12)
+        { id: 4, type: 'expense', day: 20, amount: 500.00, paid: false }, // later (> 12)
+        { id: 5, type: 'expense', day: 3, amount: 90.00, paid: true },    // paid
+        { id: 6, type: 'income', day: 4, amount: 4000.00, paid: false }   // receita ignorada
+    ];
+    const w = FinanCore.computePayablesWindows(txs, 5, '2026-12', '2026-12');
+    assert.equal(w.overdueCount, 1);
+    assert.equal(w.overdueTotal, 150.00);
+    assert.equal(w.dueTodayCount, 1);
+    assert.equal(w.dueTodayTotal, 220.50);
+    assert.equal(w.next7DaysCount, 1);
+    assert.equal(w.next7DaysTotal, 300.00);
+    assert.equal(w.next30DaysCount, 3);
+    assert.equal(w.next30DaysTotal, 1020.50);
+    assert.equal(w.totalPendingCount, 4);
+    assert.equal(w.totalPendingAmount, 1170.50);
+    assert.equal(w.paidCount, 1);
+    assert.equal(w.paidTotal, 90.00);
+});
+
+test('computePayablesWindows trata mês passado não pago como vencido e mês futuro como a vencer', () => {
+    const txs = [{ id: 10, type: 'expense', day: 28, amount: 410.00, paid: false }];
+    const past = FinanCore.computePayablesWindows(txs, 5, '2026-11', '2026-12');
+    assert.equal(past.overdueCount, 1);
+    assert.equal(past.overdueTotal, 410.00);
+    assert.equal(past.dueTodayCount, 0);
+
+    const future = FinanCore.computePayablesWindows(txs, 5, '2027-01', '2026-12');
+    assert.equal(future.overdueCount, 0);
+    assert.equal(future.next30DaysCount, 1);
+    assert.equal(future.next30DaysTotal, 410.00);
+});
+
+test('computePayablesWindows respeita tolerância de 5 centavos em fatura consolidada paga', () => {
+    const txs = [
+        {
+            id: 11,
+            type: 'expense',
+            day: 7,
+            isConsolidatedBill: true,
+            total_amount: 3062.02,
+            paid_amount: 3062.01,
+            pending_amount: 0.01
+        }
+    ];
+    const w = FinanCore.computePayablesWindows(txs, 5, '2026-12', '2026-12');
+    assert.equal(w.totalPendingCount, 0);
+    assert.equal(w.totalPendingAmount, 0);
+    assert.equal(w.paidCount, 1);
+});

@@ -9846,10 +9846,81 @@ function openBankModal() {
             }
 
             renderCategories(summary.expenses, summary.totalExpense);
+            renderDashboardPayablesStrip(operationalMonthTxs, currentMonth.key);
             if (typeof window.renderHomeCashflowOverview === 'function') {
                 window.renderHomeCashflowOverview(operationalMonthTxs, currentMonth.key);
             }
             renderTransactionsList(operationalMonthTxs);
+        }
+
+        function openDashboardPayableWindow(winKey) {
+            if (document.getElementById('view-payables') && typeof setPayablesWindowFilter === 'function') {
+                switchView('payables');
+                setPayablesWindowFilter(winKey || 'all');
+                return;
+            }
+            if (typeof setFilterType === 'function') setFilterType('expense');
+            if (typeof setFilterStatus === 'function') setFilterStatus('pending');
+            const txList = document.getElementById('transactions-list');
+            if (txList) txList.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function renderDashboardPayablesStrip(operationalMonthTxs, monthKey) {
+            const el = document.getElementById('dashboard-payables-strip');
+            if (!el) return;
+
+            const spToday = getSaoPauloDateYYYYMMDD();
+            const currentSpMonth = spToday.slice(0, 7);
+            const refDay = parseInt(spToday.slice(8, 10), 10) || 1;
+            const win = (typeof window.FinanCore?.computePayablesWindows === 'function')
+                ? window.FinanCore.computePayablesWindows(operationalMonthTxs, refDay, monthKey, currentSpMonth)
+                : { overdueCount: 0, overdueTotal: 0, dueTodayCount: 0, dueTodayTotal: 0, next7DaysCount: 0, next7DaysTotal: 0, totalPendingCount: 0, totalPendingAmount: 0 };
+
+            const cards = [
+                {
+                    key: 'overdue',
+                    label: 'Vencidas',
+                    count: win.overdueCount,
+                    total: win.overdueTotal,
+                    tone: win.overdueCount > 0 ? 'border-rose-500/40 bg-rose-500/10 text-rose-300' : 'border-white/5 bg-slate-900/50 text-slate-400',
+                    valCls: win.overdueCount > 0 ? 'text-rose-400' : 'text-slate-300'
+                },
+                {
+                    key: 'today',
+                    label: 'Vence Hoje',
+                    count: win.dueTodayCount,
+                    total: win.dueTodayTotal,
+                    tone: win.dueTodayCount > 0 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300' : 'border-white/5 bg-slate-900/50 text-slate-400',
+                    valCls: win.dueTodayCount > 0 ? 'text-amber-300' : 'text-slate-300'
+                },
+                {
+                    key: 'next7',
+                    label: 'Próx. 7 Dias',
+                    count: win.next7DaysCount,
+                    total: win.next7DaysTotal,
+                    tone: 'border-sky-500/25 bg-sky-500/5 text-sky-300',
+                    valCls: 'text-sky-300'
+                },
+                {
+                    key: 'all',
+                    label: 'Aberto no Mês',
+                    count: win.totalPendingCount,
+                    total: win.totalPendingAmount,
+                    tone: 'border-white/10 bg-slate-900/70 text-slate-300',
+                    valCls: 'text-white'
+                }
+            ];
+
+            el.innerHTML = cards.map(c => `
+                <button type="button" onclick="openDashboardPayableWindow('${escapeJsAttr(c.key)}')"
+                    class="pluggy-card p-2.5 sm:p-3 rounded-2xl border ${c.tone} text-left hover:border-[#FF2E4D]/50 active:scale-[0.98] transition flex flex-col justify-between min-h-[64px]">
+                    <div class="flex items-center justify-between gap-1 w-full">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider truncate">${escapeHtml(c.label)}</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-black/30 font-black tabular-nums">${Number(c.count || 0)}</span>
+                    </div>
+                    <strong class="text-xs sm:text-sm font-black ${c.valCls} tabular-nums whitespace-nowrap mt-1">${formatBRL(c.total)}</strong>
+                </button>
+            `).join('');
         }
 
         function renderSingleView(viewName) {

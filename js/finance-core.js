@@ -545,6 +545,98 @@
         };
     }
 
+    /**
+     * Classifica contas a pagar (despesas) em janelas de vencimento:
+     * Vencidas, Hoje, Próximos 7 dias, Restante do mês (30 dias) e Pagas.
+     * Exclui receitas e aplica tolerância de até R$ 0,05 para faturas consolidadas pagas.
+     */
+    function computePayablesWindows(operationalMonthTxs = [], referenceDay = 1, monthKey = '', currentMonthKey = '') {
+        const list = Array.isArray(operationalMonthTxs) ? operationalMonthTxs : [];
+        const refDay = Math.max(1, Math.min(31, Number(referenceDay || 1)));
+        const mKey = String(monthKey || '');
+        const curKey = String(currentMonthKey || '');
+        const isPastMonth = Boolean(mKey && curKey && mKey < curKey);
+        const isFutureMonth = Boolean(mKey && curKey && mKey > curKey);
+
+        const groups = { overdue: [], today: [], next7: [], later: [], paid: [] };
+        let overdueTotal = 0;
+        let dueTodayTotal = 0;
+        let next7DaysTotal = 0;
+        let laterTotal = 0;
+        let paidTotal = 0;
+
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (!t || t.type === 'income') continue;
+
+            const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_'));
+            let pendingAmt = 0;
+            let settled = false;
+
+            if (isBill) {
+                const bTot = Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0);
+                const bPaid = Math.min(bTot, Math.max(0, Number(t.paid_amount ?? t.paidAmount ?? (t.paid ? bTot : 0))));
+                let bPend = Math.max(0, Number(t.pending_amount ?? t.pendingAmount ?? (bTot - bPaid)));
+                if (bPaid > 0 && bPend <= 0.05) {
+                    bPend = 0;
+                }
+                settled = Boolean(t.paid || bPend <= 0.05 || t.bill_status === 'PAID');
+                pendingAmt = settled ? 0 : round2(bPend);
+                if (settled) paidTotal += round2(bPaid > 0 ? bPaid : bTot);
+            } else {
+                const amt = Math.max(0, Number(t.amount || 0));
+                settled = Boolean(t.paid);
+                pendingAmt = settled ? 0 : round2(amt);
+                if (settled) paidTotal += round2(amt);
+            }
+
+            if (settled) {
+                groups.paid.push(t);
+                continue;
+            }
+
+            const day = Math.max(1, Math.min(31, Number(t.day || 1)));
+            if (isPastMonth || (!isFutureMonth && day < refDay)) {
+                groups.overdue.push(t);
+                overdueTotal += pendingAmt;
+            } else if (!isFutureMonth && day === refDay) {
+                groups.today.push(t);
+                dueTodayTotal += pendingAmt;
+            } else if (!isFutureMonth && day <= refDay + 7) {
+                groups.next7.push(t);
+                next7DaysTotal += pendingAmt;
+            } else {
+                groups.later.push(t);
+                laterTotal += pendingAmt;
+            }
+        }
+
+        const overdueCount = groups.overdue.length;
+        const dueTodayCount = groups.today.length;
+        const next7DaysCount = groups.next7.length;
+        const laterCount = groups.later.length;
+        const next30DaysCount = dueTodayCount + next7DaysCount + laterCount;
+        const next30DaysTotal = round2(dueTodayTotal + next7DaysTotal + laterTotal);
+        const totalPendingCount = overdueCount + next30DaysCount;
+        const totalPendingAmount = round2(overdueTotal + next30DaysTotal);
+
+        return {
+            overdueCount,
+            overdueTotal: round2(overdueTotal),
+            dueTodayCount,
+            dueTodayTotal: round2(dueTodayTotal),
+            next7DaysCount,
+            next7DaysTotal: round2(next7DaysTotal),
+            next30DaysCount,
+            next30DaysTotal,
+            totalPendingCount,
+            totalPendingAmount,
+            paidCount: groups.paid.length,
+            paidTotal: round2(paidTotal),
+            groups
+        };
+    }
+
     return {
         round2,
         normalizeCategoryLabel,
@@ -557,6 +649,7 @@
         filterDashboardTransactions,
         parseReconciledFitids,
         serializeReconciledFitids,
-        computeMultiStatementReconciliation
+        computeMultiStatementReconciliation,
+        computePayablesWindows
     };
 }));
