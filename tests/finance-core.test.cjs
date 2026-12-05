@@ -458,3 +458,34 @@ test('computePayablesWindows agrupa corretamente por janela e nunca inclui recei
     assert.deepEqual(w.groups.later.map(x => x.id), [25]);
     assert.deepEqual(w.groups.paid.map(x => x.id), [26]);
 });
+
+test('computeFixedExpensesSummary soma apenas despesas fixas, exclui receitas/parcelas/faturas e ordena por dia e categoria', () => {
+    const txs = [
+        { id: 31, type: 'expense', day: 10, desc: 'Aluguel', cat: 'Moradia', inst: 'Fixa', amount: 1800, paid: true },
+        { id: 32, type: 'expense', day: 5, desc: 'Internet Fibra', cat: 'Contas', entry_kind: 'FIXED', amount: 150, paid: false },
+        { id: 33, type: 'expense', day: 20, desc: 'Academia', cat: 'Saúde', isFixed: true, amount: 120, paid: false },
+        { id: 34, type: 'expense', day: 7, desc: 'TV 2/10', cat: 'Casa', inst: '2/10', amount: 300, paid: false }, // parcela ignorada
+        { id: 35, type: 'expense', day: 8, desc: 'Fatura MP', isConsolidatedBill: true, amount: 900, paid: false }, // fatura ignorada
+        { id: 36, type: 'income', day: 5, desc: 'Salário', inst: 'Fixa', amount: 5000, paid: true } // receita ignorada
+    ];
+    const s = FinanCore.computeFixedExpensesSummary(txs);
+    assert.deepEqual(s.items.map(x => x.id), [32, 31, 33]);
+    assert.equal(s.totalFixed, 2070);
+    assert.equal(s.paidFixed, 1800);
+    assert.equal(s.pendingFixed, 270);
+    assert.equal(s.paidPct, 87);
+    assert.equal(s.byCategory[0].category, 'Moradia');
+    assert.equal(s.byCategory[0].total, 1800);
+});
+
+test('computeFixedExpensesSummary retorna zeros limpos para lista vazia ou sem gastos fixos', () => {
+    const s = FinanCore.computeFixedExpensesSummary([
+        { id: 40, type: 'expense', day: 3, desc: 'Padaria', inst: '', amount: 25, paid: true }
+    ]);
+    assert.equal(s.items.length, 0);
+    assert.equal(s.totalFixed, 0);
+    assert.equal(s.paidFixed, 0);
+    assert.equal(s.pendingFixed, 0);
+    assert.equal(s.paidPct, 0);
+    assert.deepEqual(s.byCategory, []);
+});

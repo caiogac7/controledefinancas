@@ -637,6 +637,63 @@
         };
     }
 
+    /**
+     * Resume gastos fixos recorrentes do mês (total, pago, restante e agrupamento por categoria).
+     */
+    function computeFixedExpensesSummary(operationalMonthTxs = []) {
+        const list = Array.isArray(operationalMonthTxs) ? operationalMonthTxs : [];
+        const items = [];
+        const catMap = new Map();
+        let totalFixed = 0;
+        let paidFixed = 0;
+
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (!t || t.type === 'income') continue;
+            const visualKind = classifyTransactionVisualKind(t);
+            const entryKindUpper = String(t.entry_kind || t.entryKind || '').toUpperCase();
+            const isFixed = visualKind.kind === 'FIXED' || entryKindUpper === 'FIXED' || Boolean(t.isFixed);
+            if (!isFixed || visualKind.kind === 'BILL' || visualKind.kind === 'INSTALLMENT') continue;
+
+            const amt = round2(Math.max(0, Number(t.amount || 0)));
+            const isPaid = Boolean(t.paid);
+            totalFixed += amt;
+            if (isPaid) paidFixed += amt;
+            items.push(t);
+
+            const catName = normalizeCategoryLabel(t.cat || t.category || 'Outros');
+            if (!catMap.has(catName)) {
+                catMap.set(catName, { category: catName, total: 0, paid: 0, pending: 0, pct: 0 });
+            }
+            const entry = catMap.get(catName);
+            entry.total = round2(entry.total + amt);
+            if (isPaid) entry.paid = round2(entry.paid + amt);
+            else entry.pending = round2(entry.pending + amt);
+        }
+
+        items.sort((a, b) => Number(a.day || 1) - Number(b.day || 1));
+
+        const totalFixedRounded = round2(totalFixed);
+        const paidFixedRounded = round2(paidFixed);
+        const pendingFixed = round2(Math.max(0, totalFixedRounded - paidFixedRounded));
+        const paidPct = totalFixedRounded > 0 ? Math.round((paidFixedRounded / totalFixedRounded) * 100) : 0;
+
+        const byCategory = Array.from(catMap.values())
+            .map(c => Object.assign({}, c, {
+                pct: totalFixedRounded > 0 ? Math.round((c.total / totalFixedRounded) * 100) : 0
+            }))
+            .sort((a, b) => b.total - a.total);
+
+        return {
+            items,
+            totalFixed: totalFixedRounded,
+            paidFixed: paidFixedRounded,
+            pendingFixed,
+            paidPct,
+            byCategory
+        };
+    }
+
     return {
         round2,
         normalizeCategoryLabel,
@@ -650,6 +707,7 @@
         parseReconciledFitids,
         serializeReconciledFitids,
         computeMultiStatementReconciliation,
-        computePayablesWindows
+        computePayablesWindows,
+        computeFixedExpensesSummary
     };
 }));

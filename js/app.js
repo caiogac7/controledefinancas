@@ -9157,6 +9157,7 @@ function openBankModal() {
         const _VIEW_PAGE_TITLES = {
             dashboard: 'Visão Geral do Planejamento',
             payables: 'Contas a Pagar',
+            fixed: 'Gastos Fixos Recorrentes',
             banks: 'Bancos, Cofrinhos & Cartões',
             installments: 'Compras Parceladas',
             advisor: 'Consultor Financeiro IA',
@@ -9193,7 +9194,7 @@ function openBankModal() {
         }
 
         function switchView(viewName, options = {}) {
-            const views = ['dashboard', 'payables', 'banks', 'installments', 'advisor', 'reports', 'settings'];
+            const views = ['dashboard', 'payables', 'fixed', 'banks', 'installments', 'advisor', 'reports', 'settings'];
             _activeViewName = views.includes(viewName) ? viewName : 'dashboard';
             closeMobileNavDrawer();
             syncAdminNavShortcuts();
@@ -9231,7 +9232,7 @@ function openBankModal() {
 
             const mobMenuBtn = document.getElementById('nav-mob-menu');
             if (mobMenuBtn) {
-                const isDrawerRouteActive = ['installments', 'advisor', 'reports', 'settings'].includes(_activeViewName);
+                const isDrawerRouteActive = ['fixed', 'installments', 'advisor', 'reports', 'settings'].includes(_activeViewName);
                 mobMenuBtn.className = isDrawerRouteActive
                     ? 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-[#FF2E4D] font-bold'
                     : 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold';
@@ -10042,6 +10043,67 @@ function openBankModal() {
             if (window.lucide) lucide.createIcons();
         }
 
+        function renderFixedExpensesView() {
+            const totalEl = document.getElementById('fixed-kpi-total');
+            const paidEl = document.getElementById('fixed-kpi-paid');
+            const pendingEl = document.getElementById('fixed-kpi-pending');
+            const barsEl = document.getElementById('fixed-categories-bars');
+            const listEl = document.getElementById('fixed-expenses-list');
+            if (!listEl) return;
+
+            const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
+            const operationalMonthTxs = getHomeVisibleTransactions(currentMonth.key);
+            const effBanks = getEffectiveBanks();
+            const bankMap = new Map(effBanks.map(b => [String(b.id), b]));
+
+            const summary = window.FinanCore.computeFixedExpensesSummary(operationalMonthTxs);
+            if (totalEl) totalEl.textContent = formatBRL(summary.totalFixed);
+            if (paidEl) paidEl.textContent = formatBRL(summary.paidFixed);
+            if (pendingEl) pendingEl.textContent = formatBRL(summary.pendingFixed);
+
+            if (barsEl) {
+                barsEl.innerHTML = summary.byCategory.length === 0
+                    ? ''
+                    : summary.byCategory.slice(0, 6).map(cat => `
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-bold text-slate-200 truncate">${escapeHtml(formatCategoryWithEmoji(cat.category))}</span>
+                                <span class="font-extrabold text-slate-300 tabular-nums whitespace-nowrap">${formatBRL(cat.total)} <span class="text-[10px] text-slate-400">(${cat.pct}%)</span></span>
+                            </div>
+                            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                <div class="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-400" style="width: ${Math.min(100, cat.pct)}%"></div>
+                            </div>
+                        </div>
+                    `).join('');
+            }
+
+            if (summary.items.length === 0) {
+                listEl.innerHTML = `<div class="pluggy-card p-6 rounded-2xl border border-white/5 text-center text-xs text-slate-400">Nenhum gasto fixo recorrente encontrado neste mês. Marque um lançamento como "Fixa" para acompanhá-lo aqui.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = summary.items.map(t => {
+                const bank = bankMap.get(String(t.bankId));
+                const isPaid = Boolean(t.paid);
+                return `
+                    <div class="pluggy-card p-3 rounded-2xl border border-white/5 flex items-center justify-between gap-3">
+                        <div onclick="openEditTransaction(${Number(t.id)})" class="min-w-0 flex-1 cursor-pointer">
+                            <p class="text-xs sm:text-sm font-bold text-white truncate ${isPaid ? 'line-through opacity-75' : ''}">${escapeHtml(t.desc || 'Gasto Fixo')}</p>
+                            <p class="text-[11px] text-slate-400 truncate">Dia ${String(Number(t.day || 1)).padStart(2, '0')} • ${escapeHtml(formatCategoryWithEmoji(t.cat))}${bank ? ` • ${escapeHtml(formatSensitiveLabel(bank.name))}` : ''}</p>
+                        </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <strong class="text-xs sm:text-sm font-black ${isPaid ? 'text-emerald-400' : 'text-rose-400'} tabular-nums whitespace-nowrap">${formatBRL(t.amount)}</strong>
+                            <button type="button" onclick="togglePaidStatus(${Number(t.id)})"
+                                class="min-h-[38px] px-3 py-1.5 rounded-xl ${isPaid ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-emerald-700 hover:bg-emerald-800 text-white'} text-xs font-extrabold whitespace-nowrap transition">
+                                ${isPaid ? '✓ Pago' : 'Pagar'}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            if (window.lucide) lucide.createIcons();
+        }
+
         function renderSingleView(viewName) {
             const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
             if (viewName === 'dashboard') {
@@ -10050,6 +10112,10 @@ function openBankModal() {
             }
             if (viewName === 'payables') {
                 renderPayablesView();
+                return;
+            }
+            if (viewName === 'fixed') {
+                renderFixedExpensesView();
                 return;
             }
             if (viewName === 'banks') {
@@ -10103,7 +10169,7 @@ function openBankModal() {
 
             const activeView = _activeViewName || 'dashboard';
             if (options.renderAllViews) {
-                ['dashboard', 'payables', 'banks', 'installments', 'advisor', 'reports', 'settings'].forEach(v => {
+                ['dashboard', 'payables', 'fixed', 'banks', 'installments', 'advisor', 'reports', 'settings'].forEach(v => {
                     renderSingleView(v);
                     _dirtyViews[v] = false;
                 });
@@ -10111,7 +10177,7 @@ function openBankModal() {
                 return;
             }
 
-            ['dashboard', 'payables', 'banks', 'installments', 'reports', 'settings'].forEach(v => {
+            ['dashboard', 'payables', 'fixed', 'banks', 'installments', 'reports', 'settings'].forEach(v => {
                 _dirtyViews[v] = v !== activeView;
             });
 
