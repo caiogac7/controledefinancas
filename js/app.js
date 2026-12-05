@@ -1638,11 +1638,14 @@
                             const targetMonth = addMonthsToKey(t.month, step);
                             ensureMonthExists(targetMonth);
 
-                            const alreadyHasInMonth = txList.some(existing =>
-                                existing.month === targetMonth &&
-                                existing.type === t.type &&
-                                window.FinanCore.resolveInstallmentSeriesKey(existing) === sourceSeriesKey
-                            );
+                            const targetInst = `${nextNum}/${totNum}`;
+                            const alreadyHasInMonth = txList.some(existing => {
+                                if (!existing || existing.month !== targetMonth || existing.type !== t.type) return false;
+                                if (window.FinanCore.resolveInstallmentSeriesKey(existing) === sourceSeriesKey) return true;
+                                if (t.seriesId && existing.seriesId && String(existing.seriesId) === String(t.seriesId)) return true;
+                                return normalizeSeriesName(getBaseDescription(existing.desc)) === baseKey &&
+                                    String(existing.inst || '').trim() === targetInst;
+                            });
 
                             if (!alreadyHasInMonth) {
                                 idSeed += 1;
