@@ -894,9 +894,12 @@
         const points = [];
 
         for (let d = 1; d <= daysInMonth; d++) {
-            const delta = d <= cutoffDay
-                ? round2(dailyInitialDelta[d] + realizedDelta[d])
-                : round2(dailyInitialDelta[d] + realizedDelta[d] + projectedDelta[d]);
+            const baseDelta = round2(dailyInitialDelta[d] + realizedDelta[d]);
+            const extraProjected = (d > cutoffDay || (d === daysInMonth && cutoffDay === daysInMonth))
+                ? round2(projectedDelta[d])
+                : 0;
+            const realizedAtDay = round2(running + baseDelta);
+            const delta = round2(baseDelta + extraProjected);
             running = round2(running + delta);
 
             if (d === 1 || running < minBalance) {
@@ -907,7 +910,7 @@
             points.push({
                 day: d,
                 date: `${mKey}-${String(d).padStart(2, '0')}`,
-                realizedBalance: d <= cutoffDay ? running : null,
+                realizedBalance: d <= cutoffDay ? realizedAtDay : null,
                 projectedBalance: (d >= cutoffDay || cutoffDay === 0) ? running : null,
                 balance: running,
                 isFuture: d > cutoffDay,

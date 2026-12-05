@@ -9,11 +9,12 @@ Acesso ao Supabase (`ncpdgcxoziekwuralwzx`): ativo via MCP; snapshot inicial sal
 - [x] **2. Relatório PDF e Excel (`js/reports-export.js`, carregamento sob demanda)** — concl., 36/36 testes passando
 - [x] **3. Projeção de saldo (`projectDailyBalance` em `js/finance-core.js` + `js/balance-projection.js`)** — concl., 40/40 testes passando
 - [x] **4. Gasto por foto/áudio (`api/parse-expense.js` + `js/quick-capture.js`)** — concl., 44/44 testes passando
-- [ ] **5. Resumo diário (`daily_summaries` + `api/daily-summary.js` + Cron Vercel)**
+- [x] **5. Resumo diário (`daily_summaries` + `api/daily-summary.js` + Cron Vercel)** — concl., 46/46 testes passando
 - [ ] **6. Webhook WhatsApp Cloud API (`api/whatsapp-webhook.js`)**
 
 ## Migrações Aplicadas & Rollbacks
 - `sql/001_category_budgets.sql` (rollback: `sql/001_category_budgets_rollback.sql`): tabela `public.category_budgets`, `rowsecurity = true`, 4 policies `(select auth.uid()) = user_id`, testada com select autenticado.
+- `sql/002_daily_summaries.sql` (rollback: `sql/002_daily_summaries_rollback.sql`): tabela `public.daily_summaries`, `rowsecurity = true`, 4 policies `(select auth.uid()) = user_id`, testada com select autenticado.
 
 ## Decisões Registradas
 - Incluído commit prévio `fix: restaurar selecao multipla em despesas (v45)` na branch `feat/pacote-melhorias` para preservar trabalho já testado sem tocar na `main`.
