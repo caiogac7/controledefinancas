@@ -1,8 +1,8 @@
 /**
  * dashboard-layout.js
- * Dashboard personalizável na Visão Geral (Home):
- * ordenação com setas ↑/↓, visibilidade por bloco, cache otimista em localStorage
- * e persistência em public.profiles.dashboard_preferences (JSONB).
+ * Dashboard personalizável na Visão Geral (Home) com SortableJS (Drag & Drop),
+ * alça mobile ⠿ (handle), setas ↑/↓ no modal, visibilidade por bloco,
+ * cache otimista em localStorage e persistência em public.profiles.dashboard_preferences (JSONB).
  */
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) {
@@ -20,7 +20,8 @@
         { id: 'dashboard-budgets-widget', label: 'Limites por Categoria', visible: true, order: 4 },
         { id: 'dashboard-balance-projection-card', label: 'Projeção Diária de Saldo', visible: true, order: 5 },
         { id: 'home-cashflow-visual-section', label: 'Fluxo Comparativo e Gráfico por Categoria', visible: true, order: 6 },
-        { id: 'dashboard-transactions-section', label: 'Lista de Lançamentos e Parcelas', visible: true, order: 7 }
+        { id: 'dashboard-bank-accounts-card', label: 'Contas Bancárias & Cartões', visible: true, order: 7 },
+        { id: 'dashboard-transactions-section', label: 'Lista de Lançamentos e Parcelas', visible: true, order: 8 }
     ];
 
     const LOCAL_STORAGE_PREFIX = 'finan_dashboard_layout_v1';
@@ -43,24 +44,34 @@
 
     function normalizeDashboardLayout(rawLayout) {
         const defaultsById = new Map(DEFAULT_LAYOUT.map(item => [item.id, item]));
-        const inputList = Array.isArray(rawLayout)
-            ? rawLayout
-            : (Array.isArray(rawLayout?.layout) ? rawLayout.layout : []);
+        let inputList = [];
+
+        if (Array.isArray(rawLayout)) {
+            inputList = rawLayout;
+        } else if (Array.isArray(rawLayout?.layout) && rawLayout.layout.length > 0) {
+            inputList = rawLayout.layout;
+        } else if (Array.isArray(rawLayout?.layout_order) && rawLayout.layout_order.length > 0) {
+            inputList = rawLayout.layout_order.map((id, idx) => ({
+                id: String(id),
+                visible: true,
+                order: idx + 1
+            }));
+        }
 
         const seen = new Set();
         const merged = [];
 
         inputList.forEach((raw, idx) => {
-            if (!raw || !raw.id) return;
-            const id = String(raw.id).trim();
+            if (!raw) return;
+            const id = typeof raw === 'string' ? raw.trim() : String(raw.id || '').trim();
             const def = defaultsById.get(id);
             if (!def || seen.has(id)) return;
             seen.add(id);
             merged.push({
                 id: def.id,
                 label: def.label,
-                visible: raw.visible !== false,
-                order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : (idx + 1)
+                visible: typeof raw === 'string' ? true : (raw.visible !== false),
+                order: typeof raw === 'object' && Number.isFinite(Number(raw.order)) ? Number(raw.order) : (idx + 1)
             });
         });
 
@@ -110,8 +121,9 @@
     function writeLocalLayout(userId, layout) {
         if (typeof localStorage === 'undefined') return;
         const normalized = normalizeDashboardLayout(layout);
+        const order = normalized.map(i => i.id);
         try {
-            const serialized = JSON.stringify({ layout: normalized });
+            const serialized = JSON.stringify({ layout: normalized, layout_order: order });
             localStorage.setItem(LOCAL_STORAGE_PREFIX, serialized);
             if (userId) localStorage.setItem(getStorageKey(userId), serialized);
         } catch {}
@@ -121,17 +133,46 @@
     let _draftLayout = null;
     let _authListenerAttached = false;
     let _loadedUserId = null;
+    let _sortableInstance = null;
+    let _sortableRetryCount = 0;
+
+    function getGridContainer() {
+        if (typeof document === 'undefined') return null;
+        return document.getElementById('main-dashboard-grid') || document.getElementById('view-dashboard');
+    }
+
+    function injectDragHandles(grid) {
+        if (!grid || typeof document === 'undefined') return;
+        const children = Array.from(grid.children);
+        children.forEach(el => {
+            if (!el || !el.classList || !el.classList.contains('pluggy-card')) return;
+            el.classList.add('relative');
+            if (el.querySelector(':scope > .dashboard-drag-handle')) return;
+            const handle = document.createElement('button');
+            handle.type = 'button';
+            handle.className = 'dashboard-drag-handle';
+            handle.title = 'Segure e arraste para reordenar';
+            handle.setAttribute('aria-label', 'Arrastar bloco para reordenar');
+            handle.textContent = '⠿';
+            handle.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+            el.insertBefore(handle, el.firstChild);
+        });
+    }
 
     function applyUserLayout(layout) {
         const normalized = normalizeDashboardLayout(layout);
         _currentLayout = normalized;
-        if (typeof document === 'undefined') return normalized;
-        const container = document.getElementById('view-dashboard');
+        const container = getGridContainer();
         if (!container) return normalized;
+
+        injectDragHandles(container);
 
         normalized.forEach(item => {
             const el = document.getElementById(item.id);
-            if (!el) return;
+            if (!el || el.parentElement !== container) return;
             el.style.display = item.visible ? '' : 'none';
             container.appendChild(el);
         });
@@ -143,7 +184,10 @@
         const localFirst = readLocalLayout(_loadedUserId);
         if (localFirst) {
             applyUserLayout(localFirst);
+        } else {
+            applyUserLayout(_currentLayout);
         }
+        initSortableGrid();
 
         if (typeof window === 'undefined') return _currentLayout;
         const client = window.__supabaseClient || window.supabaseClient;
@@ -183,9 +227,11 @@
                 .maybeSingle();
             if (!error) {
                 _loadedUserId = uid;
-                const remoteRaw = data?.dashboard_preferences?.layout;
-                if (Array.isArray(remoteRaw) && remoteRaw.length > 0) {
-                    const normalized = normalizeDashboardLayout(remoteRaw);
+                const prefs = data?.dashboard_preferences;
+                const hasRemote = (Array.isArray(prefs?.layout) && prefs.layout.length > 0) ||
+                    (Array.isArray(prefs?.layout_order) && prefs.layout_order.length > 0);
+                if (hasRemote) {
+                    const normalized = normalizeDashboardLayout(prefs);
                     writeLocalLayout(uid, normalized);
                     applyUserLayout(normalized);
                 }
@@ -197,28 +243,88 @@
         return _currentLayout;
     }
 
-    async function saveDashboardLayout(layout) {
+    async function saveDashboardLayout(layout, skipDomReorder = false) {
         const normalized = normalizeDashboardLayout(layout);
-        applyUserLayout(normalized);
+        if (skipDomReorder) {
+            _currentLayout = normalized;
+        } else {
+            applyUserLayout(normalized);
+        }
 
         if (typeof window === 'undefined') return normalized;
         const client = window.__supabaseClient || window.supabaseClient;
-        let uid = _loadedUserId;
-        if (client?.auth?.getSession) {
+        let uid = _loadedUserId || window.currentUser?.id || null;
+        if (!uid && client?.auth?.getSession) {
             const { data: sessData } = await client.auth.getSession().catch(() => ({ data: null }));
-            uid = sessData?.session?.user?.id || uid;
+            uid = sessData?.session?.user?.id || null;
         }
         writeLocalLayout(uid, normalized);
 
+        const layoutOrder = normalized.map(i => i.id);
         if (client && uid) {
             const { error } = await client
                 .from('profiles')
-                .update({ dashboard_preferences: { layout: normalized } })
+                .update({
+                    dashboard_preferences: {
+                        layout: normalized,
+                        layout_order: layoutOrder
+                    }
+                })
                 .eq('id', uid);
             if (error) throw error;
         }
 
         return normalized;
+    }
+
+    function initSortableGrid() {
+        if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+        const grid = document.getElementById('main-dashboard-grid');
+        if (!grid) return null;
+
+        injectDragHandles(grid);
+
+        if (typeof window.Sortable !== 'function') {
+            if (_sortableRetryCount < 15) {
+                _sortableRetryCount += 1;
+                setTimeout(initSortableGrid, 200);
+            }
+            return null;
+        }
+        _sortableRetryCount = 0;
+
+        if (_sortableInstance) return _sortableInstance;
+
+        _sortableInstance = new window.Sortable(grid, {
+            animation: 150,
+            draggable: '.pluggy-card',
+            handle: '.dashboard-drag-handle',
+            ghostClass: 'opacity-50',
+            chosenClass: 'sortable-chosen',
+            delayOnTouchOnly: true,
+            delay: 60,
+            onEnd: async function () {
+                const newOrder = Array.from(grid.children)
+                    .filter(el => el && el.id)
+                    .map(el => el.id);
+                const visibilityById = new Map(_currentLayout.map(it => [it.id, it.visible !== false]));
+                const updated = newOrder.map((id, idx) => ({
+                    id,
+                    visible: visibilityById.has(id) ? visibilityById.get(id) : true,
+                    order: idx + 1
+                }));
+                try {
+                    await saveDashboardLayout(updated, true);
+                    if (typeof window.showActionToast === 'function') {
+                        window.showActionToast('Ordem dos cards salva!', 'success');
+                    }
+                } catch (err) {
+                    console.warn('[DashboardLayout] Erro ao persistir drag & drop:', err);
+                }
+            }
+        });
+
+        return _sortableInstance;
     }
 
     function renderModalList() {
@@ -286,7 +392,7 @@
                 <div class="flex items-center justify-between pb-3 border-b border-slate-800">
                     <div>
                         <h3 class="text-base font-extrabold text-white">Personalizar Início</h3>
-                        <p class="text-[11px] text-slate-400">Reordene os blocos com ↑ / ↓ ou oculte o que não quiser ver na Home.</p>
+                        <p class="text-[11px] text-slate-400">Arraste pelo ícone ⠿ nos cards ou reordene por aqui e oculte blocos.</p>
                     </div>
                     <button type="button" onclick="window.FinanDashboardLayout.closeModal()" class="min-w-[40px] min-h-[40px] rounded-full bg-slate-800 text-slate-300 font-bold">✕</button>
                 </div>
@@ -358,6 +464,7 @@
         normalizeDashboardLayout,
         moveLayoutItem,
         applyUserLayout,
+        initSortableGrid,
         loadAndApplyDashboardLayout,
         saveDashboardLayout,
         openModal: openDashboardLayoutModal,

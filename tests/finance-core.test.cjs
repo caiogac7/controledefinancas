@@ -591,4 +591,11 @@ test('FinanDashboardLayout normaliza, preserva blocos novos e reordena com moveL
 
     const movedUp = DashLayout.moveLayoutItem(movedDown, 'dashboard-transactions-section', -1);
     assert.equal(movedUp[0].id, 'dashboard-transactions-section');
+
+    const fromOrderArray = DashLayout.normalizeDashboardLayout({
+        layout_order: ['dashboard-bank-accounts-card', 'dashboard-budgets-widget']
+    });
+    assert.equal(fromOrderArray[0].id, 'dashboard-bank-accounts-card');
+    assert.equal(fromOrderArray[1].id, 'dashboard-budgets-widget');
+    assert.equal(fromOrderArray.length, DashLayout.DEFAULT_LAYOUT.length);
 });

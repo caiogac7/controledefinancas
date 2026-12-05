@@ -2994,7 +2994,7 @@
                             : (hasOpenBalanceNextCycle ? 'Fatura em processamento' : 'Sem pendências'));
 
                     creditCardsHtml.push(`
-                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card !bg-gradient-to-br !from-[#1c1026] !via-[#141326] !to-[#221022] !border-rose-500/40 ring-1 ring-fuchsia-500/20 p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0">
+                        <div id="widget-card-${escapeHtml(String(b.id))}" onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card !bg-gradient-to-br !from-[#1c1026] !via-[#141326] !to-[#221022] !border-rose-500/40 ring-1 ring-fuchsia-500/20 p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0">
                             <div class="flex items-start justify-between gap-1.5 pb-1">
                                 <div class="flex items-center gap-2 min-w-0">
                                     <div class="pluggy-chip" title="Cartão de Crédito"></div>
@@ -3085,7 +3085,7 @@
                     : `Pendente: ${formatBRL(metrics.pendingExpenseMonth)}`;
 
                 cashBanksHtml.push(`
-                    <div ${clickHandler} class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0">
+                    <div id="widget-card-${escapeHtml(String(b.id))}" ${clickHandler} class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0">
                         <div class="flex items-start justify-between gap-1.5 pb-1">
                             <div class="flex items-center gap-1.5 min-w-0">
                                 <span class="text-base sm:text-lg flex-shrink-0">${escapeHtml(b.emoji || '🏦')}</span>
@@ -10064,7 +10064,7 @@ function openBankModal() {
                         : `<p class="text-[10px] text-slate-400 mt-1.5">Fech. dia ${closingDayStr} • Venc. dia ${dueDayStr}</p>`;
 
                     return `
-                        <button type="button" onclick="switchView('cards')"
+                        <button id="widget-card-${escapeHtml(String(cardObj.id))}" type="button" onclick="switchView('cards')"
                             class="pluggy-card p-3 sm:p-3.5 rounded-2xl border ${cardBorder} text-left hover:border-[#FF2E4D]/50 active:scale-[0.98] transition flex flex-col justify-between min-h-[84px]">
                             <div class="flex items-center justify-between gap-2 w-full">
                                 <span class="text-[11px] font-extrabold text-slate-200 truncate">${escapeHtml(cardObj.emoji || '💳')} ${escapeHtml(cardObj.name || 'Cartão')}</span>

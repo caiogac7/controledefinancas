@@ -38,6 +38,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer crossorigin="anonymous"></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -383,8 +384,11 @@
                         </button>
                     </div>
 
+                    <!-- CONTAINER PRINCIPAL DE ARRASTE (SORTABLEJS) -->
+                    <div id="main-dashboard-grid" class="space-y-5">
+
                     <!-- CARDS PRINCIPAIS DO CONTROLE FINANCEIRO -->
-                    <div id="dashboard-kpis-section" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 perspective-container">
+                    <div id="dashboard-kpis-section" class="pluggy-card dashboard-drag-group relative grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 perspective-container">
                         <div class="pluggy-card p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between min-w-0">
                             <!-- Bloco 1: Saldo Atual (Data de Hoje) -->
                             <div>
@@ -442,16 +446,16 @@
                     </div>
 
                     <!-- FAIXA COMPACTA DE CARTÕES DE CRÉDITO DO MÊS -->
-                    <div id="dashboard-payables-strip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"></div>
+                    <div id="dashboard-payables-strip" class="pluggy-card dashboard-drag-group relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"></div>
 
                     <!-- PRÉVIA / ALERTA DO PRÓXIMO MÊS -->
-                    <div id="dashboard-next-month-card" class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm"></div>
+                    <div id="dashboard-next-month-card" class="pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm"></div>
 
                     <!-- LIMITES POR CATEGORIA (PROGRESSO + ALERTAS 80% / 100%) -->
-                    <div id="dashboard-budgets-widget" class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm"></div>
+                    <div id="dashboard-budgets-widget" class="pluggy-card relative p-4 rounded-2xl border border-white/5 shadow-sm"></div>
 
                     <!-- PROJEÇÃO DIÁRIA DE SALDO (REALIZADO ATÉ HOJE + PROJETADO) -->
-                    <div id="dashboard-balance-projection-card" class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-3">
+                    <div id="dashboard-balance-projection-card" class="pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="min-w-0">
                                 <div class="flex items-center gap-2 flex-wrap">
@@ -472,7 +476,7 @@
                     </div>
 
                     <!-- VISÃO VISUAL DE FLUXO DE CAIXA (COMPARATIVO + DONUT CHART + CATEGORIAS) -->
-                    <div id="home-cashflow-visual-section" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div id="home-cashflow-visual-section" class="pluggy-card dashboard-drag-group relative grid grid-cols-1 lg:grid-cols-12 gap-4">
                         <!-- 1. Card Superior: Resumo Comparativo (Receitas vs. Despesas) -->
                         <div class="lg:col-span-5 pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between gap-4">
                             <div class="flex items-center justify-between gap-2">
@@ -554,7 +558,7 @@
                     </div>
 
                     <!-- TOPO 2: CONTAS BANCÁRIAS & CARTÕES DE CRÉDITO UNIFICADOS -->
-                    <div class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm">
+                    <div id="dashboard-bank-accounts-card" class="pluggy-card relative p-4 rounded-2xl border border-white/5 shadow-sm">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] flex-shrink-0"></span>
@@ -601,7 +605,7 @@
                     </div>
 
                     <!-- BASE (MAIOR SEÇÃO DA HOME): LANÇAMENTOS MANUAIS & PENDENTES -->
-                    <div id="dashboard-transactions-section" class="border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
+                    <div id="dashboard-transactions-section" class="pluggy-card dashboard-drag-group relative border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
                         <div class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <div class="flex items-center gap-2">
@@ -671,6 +675,7 @@
                             </div>
                             <div id="transactions-list" class="space-y-4"></div>
                         </div>
+                    </div>
                     </div>
                     <div class="tab-feedback-slot" data-feedback-tab="Visão Mensal"></div>
                 </section>
