@@ -384,12 +384,11 @@
                         </button>
                     </div>
 
-                    <!-- CONTAINER PRINCIPAL DE ARRASTE (SORTABLEJS) -->
-                    <div id="main-dashboard-grid" class="space-y-5">
+                    <!-- CONTAINER PRINCIPAL DE ARRASTE INDIVIDUAL (SORTABLEJS) -->
+                    <div id="main-dashboard-grid" class="grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-4 perspective-container">
 
-                    <!-- CARDS PRINCIPAIS DO CONTROLE FINANCEIRO -->
-                    <div id="dashboard-kpis-section" class="pluggy-card dashboard-drag-group relative grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 perspective-container">
-                        <div class="pluggy-card p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between min-w-0">
+                        <!-- CARD 1: SALDO ATUAL / PREVISTO -->
+                        <div id="widget-kpi-balance" data-widget-label="Saldo Atual e Previsto" class="col-span-1 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between min-w-0">
                             <!-- Bloco 1: Saldo Atual (Data de Hoje) -->
                             <div>
                                 <div class="flex items-center justify-between gap-1 flex-wrap">
@@ -417,7 +416,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="pluggy-card p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
+                        <div id="widget-kpi-income" data-widget-label="Receitas do Mês" class="col-span-1 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
                             <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1">
                                 <span>Receitas do Mês</span>
                                 <button type="button" class="help-tip-btn help-tip-btn--on-dark" data-help-key="dash_income" aria-label="Explicação de Receitas do Mês">?</button>
@@ -425,7 +424,7 @@
                             <p id="card-income" class="text-base sm:text-lg md:text-xl font-extrabold mt-1 text-emerald-400 tabular-nums whitespace-nowrap">R$ 0,00</p>
                             <p id="card-income-sub" class="text-[10px] sm:text-[11px] text-slate-400 mt-1 leading-snug break-words">Recebido: R$ 0,00</p>
                         </div>
-                        <div class="pluggy-card p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
+                        <div id="widget-kpi-expense" data-widget-label="Despesas do Mês" class="col-span-1 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
                             <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#FF2E4D] flex items-center gap-1">
                                 <span>Despesas do Mês</span>
                                 <button type="button" class="help-tip-btn help-tip-btn--on-dark" data-help-key="dash_expense" aria-label="Explicação de Despesas do Mês">?</button>
@@ -433,7 +432,7 @@
                             <p id="card-expense" class="text-base sm:text-lg md:text-xl font-extrabold mt-1 text-[#FF2E4D] tabular-nums whitespace-nowrap">R$ 0,00</p>
                             <p id="card-expense-sub" class="text-[10px] sm:text-[11px] text-slate-400 mt-1 leading-snug break-words">Pendente: R$ 0,00</p>
                         </div>
-                        <div class="pluggy-card p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
+                        <div id="widget-kpi-paid" data-widget-label="Quitação do Mês" class="col-span-1 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
                             <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1">
                                 <span>Quitação do Mês</span>
                                 <button type="button" class="help-tip-btn help-tip-btn--on-dark" data-help-key="dash_paid_pct" aria-label="Explicação da Quitação do Mês">?</button>
@@ -443,19 +442,15 @@
                                 <div id="card-paid-bar" class="bg-gradient-to-r from-[#FF2E4D] to-[#FF6B81] h-full transition-all duration-300" style="width: 0%"></div>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- FAIXA COMPACTA DE CARTÕES DE CRÉDITO DO MÊS -->
-                    <div id="dashboard-payables-strip" class="pluggy-card dashboard-drag-group relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"></div>
 
                     <!-- PRÉVIA / ALERTA DO PRÓXIMO MÊS -->
-                    <div id="dashboard-next-month-card" class="pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm"></div>
+                    <div id="dashboard-next-month-card" data-widget-label="Prévia e Alertas do Próximo Mês" class="col-span-2 lg:col-span-12 pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm"></div>
 
                     <!-- LIMITES POR CATEGORIA (PROGRESSO + ALERTAS 80% / 100%) -->
-                    <div id="dashboard-budgets-widget" class="pluggy-card relative p-4 rounded-2xl border border-white/5 shadow-sm"></div>
+                    <div id="dashboard-budgets-widget" data-widget-label="Limites por Categoria" class="col-span-2 lg:col-span-12 pluggy-card relative p-4 rounded-2xl border border-white/5 shadow-sm"></div>
 
                     <!-- PROJEÇÃO DIÁRIA DE SALDO (REALIZADO ATÉ HOJE + PROJETADO) -->
-                    <div id="dashboard-balance-projection-card" class="pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-3">
+                    <div id="dashboard-balance-projection-card" data-widget-label="Projeção Diária de Saldo" class="col-span-2 lg:col-span-12 pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="min-w-0">
                                 <div class="flex items-center gap-2 flex-wrap">
@@ -475,10 +470,8 @@
                         </div>
                     </div>
 
-                    <!-- VISÃO VISUAL DE FLUXO DE CAIXA (COMPARATIVO + DONUT CHART + CATEGORIAS) -->
-                    <div id="home-cashflow-visual-section" class="pluggy-card dashboard-drag-group relative grid grid-cols-1 lg:grid-cols-12 gap-4">
-                        <!-- 1. Card Superior: Resumo Comparativo (Receitas vs. Despesas) -->
-                        <div class="lg:col-span-5 pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between gap-4">
+                    <!-- 1. Card: Resumo Comparativo (Receitas vs. Despesas) -->
+                        <div id="widget-cashflow-comparison" data-widget-label="Fluxo Comparativo" class="col-span-2 lg:col-span-5 pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between gap-4">
                             <div class="flex items-center justify-between gap-2">
                                 <div class="flex items-center gap-2">
                                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
@@ -528,7 +521,7 @@
                         </div>
 
                         <!-- 2 & 3. Seletor + Gráfico de Rosca + Lista Detalhada por Categoria -->
-                        <div class="lg:col-span-7 pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
+                        <div id="widget-cashflow-donut" data-widget-label="Despesas/Receitas por Categoria" class="col-span-2 lg:col-span-7 pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div class="min-w-0">
                                     <h3 id="cf-cat-title" class="text-sm font-extrabold text-slate-800 dark:text-white leading-tight">Despesas por categoria</h3>
@@ -555,10 +548,9 @@
                                 <div id="cf-category-accordion-list" class="sm:col-span-7 space-y-2 max-h-64 overflow-y-auto pr-0.5"></div>
                             </div>
                         </div>
-                    </div>
 
                     <!-- TOPO 2: CONTAS BANCÁRIAS & CARTÕES DE CRÉDITO UNIFICADOS -->
-                    <div id="dashboard-bank-accounts-card" class="pluggy-card relative p-4 rounded-2xl border border-white/5 shadow-sm">
+                    <div id="dashboard-bank-accounts-card" data-widget-label="Contas Bancárias & Cartões" class="col-span-2 lg:col-span-12 pluggy-card relative p-4 rounded-2xl border border-white/5 shadow-sm">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] flex-shrink-0"></span>
@@ -605,7 +597,7 @@
                     </div>
 
                     <!-- BASE (MAIOR SEÇÃO DA HOME): LANÇAMENTOS MANUAIS & PENDENTES -->
-                    <div id="dashboard-transactions-section" class="pluggy-card dashboard-drag-group relative border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
+                    <div id="dashboard-transactions-section" data-widget-label="Lista de Lançamentos e Parcelas" class="col-span-2 lg:col-span-12 pluggy-card dashboard-drag-group relative border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
                         <div class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <div class="flex items-center gap-2">

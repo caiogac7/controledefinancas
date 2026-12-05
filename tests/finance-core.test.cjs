@@ -573,29 +573,36 @@ test('FinanNextMonthPreview.computeNextMonthPreview calcula comprometimento e al
     assert.equal(prevWarn.commitmentPct, 85);
 });
 
-test('FinanDashboardLayout normaliza, preserva blocos novos e reordena com moveLayoutItem', () => {
+test('FinanDashboardLayout enumera cards individuais (incluindo widget-card-*) e reordena com moveLayoutItem', () => {
     const DashLayout = require('../js/dashboard-layout.js');
+    const extras = [
+        { id: 'widget-card-mp-1', label: '💳 Cartão • Mercado Pago' },
+        { id: 'widget-card-itau-2', label: '💳 Cartão • Itau' }
+    ];
     const normalized = DashLayout.normalizeDashboardLayout([
-        { id: 'dashboard-transactions-section', visible: false, order: 1 },
-        { id: 'id-invalido-ignorado', visible: true, order: 2 }
-    ]);
+        { widget_id: 'widget-card-itau-2', visible: true, position: 1 },
+        { widget_id: 'widget-kpi-balance', visible: false, position: 2 },
+        { widget_id: 'id-invalido-ignorado', visible: true, position: 3 }
+    ], extras);
 
-    assert.equal(normalized.length, DashLayout.DEFAULT_LAYOUT.length);
-    assert.equal(normalized[0].id, 'dashboard-transactions-section');
-    assert.equal(normalized[0].visible, false);
-    assert.equal(normalized[0].order, 1);
+    assert.equal(normalized.length, DashLayout.DEFAULT_LAYOUT.length + 2);
+    assert.equal(normalized[0].id, 'widget-card-itau-2');
+    assert.equal(normalized[0].position, 1);
+    assert.equal(normalized[1].id, 'widget-kpi-balance');
+    assert.equal(normalized[1].visible, false);
+    assert.equal(normalized[1].position, 2);
+    assert.ok(normalized.some(w => w.id === 'widget-card-mp-1'));
 
-    const movedDown = DashLayout.moveLayoutItem(normalized, 'dashboard-transactions-section', 1);
-    assert.equal(movedDown[1].id, 'dashboard-transactions-section');
-    assert.equal(movedDown[1].order, 2);
+    const movedDown = DashLayout.moveLayoutItem(normalized, 'widget-card-itau-2', 1);
+    assert.equal(movedDown[1].id, 'widget-card-itau-2');
+    assert.equal(movedDown[1].position, 2);
 
-    const movedUp = DashLayout.moveLayoutItem(movedDown, 'dashboard-transactions-section', -1);
-    assert.equal(movedUp[0].id, 'dashboard-transactions-section');
+    const movedUp = DashLayout.moveLayoutItem(movedDown, 'widget-card-itau-2', -1);
+    assert.equal(movedUp[0].id, 'widget-card-itau-2');
 
     const fromOrderArray = DashLayout.normalizeDashboardLayout({
         layout_order: ['dashboard-bank-accounts-card', 'dashboard-budgets-widget']
-    });
+    }, extras);
     assert.equal(fromOrderArray[0].id, 'dashboard-bank-accounts-card');
     assert.equal(fromOrderArray[1].id, 'dashboard-budgets-widget');
-    assert.equal(fromOrderArray.length, DashLayout.DEFAULT_LAYOUT.length);
 });
