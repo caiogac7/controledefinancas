@@ -2807,12 +2807,13 @@
             }
         }
 
-                function updateCardsInvoiceSummaryBanner(totalAmount, paidAmount, pendingAmount) {
+                function updateCardsInvoiceSummaryBanner(totalAmount, paidAmount, pendingAmount, perCardInvoices = []) {
             const summaryBox = document.getElementById('cards-invoice-summary');
             const totalInvoiceEl = document.getElementById('cards-invoice-total');
             const pendingEl = document.getElementById('cards-invoice-pending');
             const badgeEl = document.getElementById('cards-invoice-badge');
             const paidSubEl = document.getElementById('cards-invoice-paid-sub');
+            const breakdownEl = document.getElementById('cards-invoice-breakdown');
 
             if (!summaryBox || !totalInvoiceEl) return;
 
@@ -2820,7 +2821,7 @@
             const pAmt = Number(Number(paidAmount || 0).toFixed(2));
             const pendAmt = Number(Number(pendingAmount || 0).toFixed(2));
 
-            if (tAmt > 0) {
+            if (tAmt > 0 || (Array.isArray(perCardInvoices) && perCardInvoices.length > 0)) {
                 summaryBox.classList.remove('hidden');
                 totalInvoiceEl.textContent = formatBRL(tAmt);
 
@@ -2842,13 +2843,45 @@
                         paidSubEl.classList.add('hidden');
                     }
                 }
+
+                if (breakdownEl) {
+                    if (Array.isArray(perCardInvoices) && perCardInvoices.length > 1) {
+                        breakdownEl.classList.remove('hidden');
+                        breakdownEl.innerHTML = perCardInvoices.map(item => {
+                            const isSettled = item.pending <= 0.009 && item.total > 0;
+                            const statusTxt = isSettled
+                                ? `<span class="text-emerald-300 font-bold">✓ Quitada</span>`
+                                : (item.pending > 0.009
+                                    ? `<span class="text-amber-300 font-bold">Falta ${formatBRL(item.pending)}</span>`
+                                    : `<span class="text-slate-400">Sem fatura</span>`);
+                            return `
+                                <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/5 min-w-0">
+                                    <span class="font-bold text-slate-200 truncate">${escapeHtml(formatSensitiveLabel(item.name))}</span>
+                                    <div class="flex items-center gap-2 flex-shrink-0 tabular-nums">
+                                        <span class="font-extrabold text-white">${formatBRL(item.total)}</span>
+                                        ${statusTxt}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('');
+                    } else {
+                        breakdownEl.classList.add('hidden');
+                        breakdownEl.innerHTML = '';
+                    }
+                }
             } else {
                 summaryBox.classList.add('hidden');
+                if (breakdownEl) {
+                    breakdownEl.classList.add('hidden');
+                    breakdownEl.innerHTML = '';
+                }
             }
         }
 
         function renderDashboardBankBalances() {
             const container = document.getElementById('dashboard-bank-balances');
+            const cardsSection = document.getElementById('dashboard-credit-cards-section');
+            const cardsContainer = document.getElementById('dashboard-credit-cards-balances');
             if (!container) return;
 
             const curMonthKey = MONTHS[currentMonthIndex]?.key || '2026-11';
@@ -2860,29 +2893,35 @@
             const actionsEl = document.getElementById('dashboard-banks-actions');
             if (headerTitle) {
                 if (!familySharingEnabled || activeFamilyView === 'individual') {
-                    headerTitle.textContent = 'Saldo nas Contas no Mês (Toque no banco para editar ou configurar Reserva)';
+                    headerTitle.textContent = 'Contas Bancárias';
                     if (actionsEl) actionsEl.classList.remove('hidden');
                 } else if (activeFamilyView === 'joint') {
-                    headerTitle.textContent = 'Saldo nas Contas Familiares (Visão Consolidada Conjunta)';
+                    headerTitle.textContent = 'Contas Bancárias Familiares';
                     if (actionsEl) actionsEl.classList.remove('hidden');
                 } else {
                     const targetMem = (typeof familyMemberProfiles === 'object' && familyMemberProfiles) ? familyMemberProfiles[activeFamilyView] : null;
                     const memName = (targetMem?.name || 'Familiar').split(' ')[0];
-                    headerTitle.textContent = `Saldo nas Contas de ${memName} (Modo Familiar • Somente Leitura)`;
+                    headerTitle.textContent = `Contas de ${memName}`;
                     if (actionsEl) actionsEl.classList.add('hidden');
                 }
             }
 
             if (!effBanks || effBanks.length === 0) {
                 container.innerHTML = `<div class="col-span-full p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">Nenhuma conta bancária encontrada nesta visão.</div>`;
+                if (cardsContainer) cardsContainer.innerHTML = '';
+                if (cardsSection) cardsSection.classList.add('hidden');
+                updateCardsInvoiceSummaryBanner(0, 0, 0, []);
                 return;
             }
 
             let totalFaturasCardsMes = 0;
             let totalPagasCardsMes = 0;
             let totalPendentesCardsMes = 0;
+            const cashBanksHtml = [];
+            const creditCardsHtml = [];
+            const perCardInvoices = [];
 
-            const banksCardsHtml = effBanks.map(b => {
+            effBanks.forEach(b => {
                 const bId = String(b.id);
                 const isCredit = isCreditCardBank(b);
                 if (isCredit) {
@@ -2902,6 +2941,12 @@
                     totalFaturasCardsMes += faturaTotal;
                     totalPagasCardsMes += faturaPaga;
                     totalPendentesCardsMes += faturaPendente;
+                    perCardInvoices.push({
+                        name: b.name || 'Cartão de Crédito',
+                        total: faturaTotal,
+                        paid: faturaPaga,
+                        pending: faturaPendente
+                    });
 
                     const limits = getCardLimits(b);
                     const hasInvoiceInMonth = faturaTotal > 0.009;
@@ -2924,7 +2969,7 @@
                             ? 'Aguardando pagamento'
                             : (hasOpenBalanceNextCycle ? 'Fatura em processamento' : 'Sem pendências'));
 
-                    return `
+                    creditCardsHtml.push(`
                         <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-0">
                             <div class="flex items-start justify-between gap-1.5 pb-1">
                                 <div class="flex items-center gap-2 min-w-0">
@@ -2992,7 +3037,8 @@
                                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">💳 Fatura</span>
                             </div>
                         </div>
-                    `;
+                    `);
+                    return;
                 }
 
                 const metrics = computeBankMetricsForMonth(b, curMonthKey);
@@ -3013,7 +3059,7 @@
                     ? `Ant.: ${formatBRL(metrics.carryIn)}${metrics.pendingExpenseMonth > 0 ? ` • Pend.: ${formatBRL(metrics.pendingExpenseMonth)}` : ''}`
                     : `Pendente: ${formatBRL(metrics.pendingExpenseMonth)}`;
 
-                return `
+                cashBanksHtml.push(`
                     <div ${clickHandler} class="pluggy-bank-card p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-0">
                         <div class="flex items-start justify-between gap-1.5 pb-1">
                             <div class="flex items-center gap-1.5 min-w-0">
@@ -3061,12 +3107,25 @@
                             ${statusTag}
                         </div>
                     </div>
-                `;
-            }).join('');
+                `);
+            });
 
-            container.innerHTML = banksCardsHtml;
-            // Sincroniza o banner "Fatura Consolidada do Cartão" exatamente com os cards da tela
-            updateCardsInvoiceSummaryBanner(totalFaturasCardsMes, totalPagasCardsMes, totalPendentesCardsMes);
+            container.innerHTML = cashBanksHtml.length > 0
+                ? cashBanksHtml.join('')
+                : `<div class="col-span-full p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">Nenhuma conta bancária corrente cadastrada nesta visão.</div>`;
+
+            if (cardsContainer && cardsSection) {
+                if (creditCardsHtml.length > 0) {
+                    cardsContainer.innerHTML = creditCardsHtml.join('');
+                    cardsSection.classList.remove('hidden');
+                } else {
+                    cardsContainer.innerHTML = '';
+                    cardsSection.classList.add('hidden');
+                }
+            }
+
+            // Sincroniza o banner "Fatura Consolidada dos Cartões" exatamente com os cards da tela
+            updateCardsInvoiceSummaryBanner(totalFaturasCardsMes, totalPagasCardsMes, totalPendentesCardsMes, perCardInvoices);
             if (window.lucide && typeof lucide.createIcons === 'function') {
                 lucide.createIcons();
             }
@@ -11343,6 +11402,12 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             }).join('');
         }
 
+        let txListShowAll = false;
+        window.toggleTxListShowAll = function () {
+            txListShowAll = !txListShowAll;
+            renderAll({ isMonthSwitch: true });
+        };
+
         function renderTransactionsList(monthTxs) {
             const container = document.getElementById('transactions-list');
             if (!container) return;
@@ -11373,14 +11438,35 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 return;
             }
 
+            const MAX_INITIAL_ITEMS = 12;
+            const totalFiltered = filtered.length;
+            const hasActiveSearch = Boolean(query);
+            const isTruncated = !txListShowAll && !hasActiveSearch && totalFiltered > MAX_INITIAL_ITEMS;
+
+            const toggleMoreBtnHtml = (totalFiltered > MAX_INITIAL_ITEMS && !hasActiveSearch) ? `
+                <div class="pt-3">
+                    <button type="button" onclick="toggleTxListShowAll()" class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-white/10 text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2 transition">
+                        ${isTruncated
+                            ? `Ver todos os ${totalFiltered} lançamentos (+${totalFiltered - MAX_INITIAL_ITEMS} ocultos)`
+                            : 'Mostrar menos'}
+                    </button>
+                </div>
+            ` : '';
+
             if (!paidToBottomMode) {
-                container.innerHTML = renderGroupedByDayAscending(filtered);
+                const visibleList = isTruncated ? filtered.slice(0, MAX_INITIAL_ITEMS) : filtered;
+                container.innerHTML = renderGroupedByDayAscending(visibleList) + toggleMoreBtnHtml;
                 return;
             }
 
             // Modo Padrão (Boa Prática Financeira): Pendentes ordenados por data no topo, e Pagos/Recebidos agrupados no final!
-            const pendingItems = filtered.filter(t => !t.paid);
-            const paidItems = filtered.filter(t => t.paid);
+            const orderedPool = isTruncated
+                ? [...filtered.filter(t => !t.paid), ...filtered.filter(t => t.paid)].slice(0, MAX_INITIAL_ITEMS)
+                : filtered;
+            const pendingItems = orderedPool.filter(t => !t.paid);
+            const paidItems = orderedPool.filter(t => t.paid);
+            const totalPendingCount = filtered.filter(t => !t.paid).length;
+            const totalPaidCount = filtered.filter(t => t.paid).length;
 
             let html = '';
             if (pendingItems.length > 0) {
@@ -11388,7 +11474,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     <div class="space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-1 px-1">
                             <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                                ⏳ Pendentes no Mês (${pendingItems.length})
+                                ⏳ Pendentes no Mês (${totalPendingCount})
                             </span>
                             <span class="text-[10px] text-slate-400">Ordenados por vencimento (Dia 01 → 31)</span>
                         </div>
@@ -11408,7 +11494,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     <div class="pt-4 mt-4 border-t-2 border-dashed border-slate-200 dark:border-slate-800 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-1 px-1">
                             <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                                ✅ Concluídos — Pagos & Recebidos (${paidItems.length})
+                                ✅ Concluídos — Pagos & Recebidos (${totalPaidCount})
                             </span>
                             <span class="text-[10px] text-slate-400">Final da fila • Ordenados por data</span>
                         </div>
@@ -11417,7 +11503,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 `;
             }
 
-            container.innerHTML = html;
+            container.innerHTML = html + toggleMoreBtnHtml;
         }
 
         function openNewInstallmentModal() {

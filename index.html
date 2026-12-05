@@ -33,12 +33,12 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v33" defer></script>
+    <script src="js/icons.js?v=20261205_v34" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v33">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v34">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -398,64 +398,93 @@
                         </div>
                     </div>
 
-                    <!-- FAIXA RESUMO DE SALDO DOS BANCOS (COM ALINHAMENTO DE SALDO E TAG DE RESERVA) -->
-                    <div class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                            <div class="flex items-center gap-2">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#FF2E4D] shadow-[0_0_8px_#FF2E4D]"></span>
-                                <h3 id="dashboard-banks-header-title" class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">Saldo nas Contas no Mês <span class="hidden sm:inline">(Toque no banco para editar ou configurar Reserva)</span></h3>
-                                <button type="button" class="help-tip-btn" data-help-key="dash_bank_balances" aria-label="Explicação sobre Saldo nas Contas e Alinhamento">?</button>
-                            </div>
-                            <div id="dashboard-banks-actions" class="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
-                                <button onclick="openBalanceAlignmentModal()" class="flex-1 sm:flex-initial px-3 py-2 min-h-[42px] rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70 text-xs font-extrabold flex items-center justify-center gap-1.5 transition whitespace-nowrap active:scale-[0.98]" title="Auditar datas, transações e alinhar o saldo com o valor real do banco">
-                                    <i data-lucide="scale" class="w-3.5 h-3.5"></i> Alinhar Saldos
-                                </button>
-                                <button onclick="switchView('banks')" class="flex-1 sm:flex-initial px-3 py-2 min-h-[42px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap transition active:scale-[0.98]">
-                                    Gerenciar Bancos <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div id="dashboard-bank-balances" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
-                    </div>
-
-                    <!-- CARD DE RESUMO DAS FATURAS DOS CARTÕES -->
-                    <div id="cards-invoice-summary" class="hidden bg-gradient-to-r from-[#12131C] via-[#171825] to-[#12131C] border border-rose-500/20 text-white p-4 rounded-2xl shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-white/10">
-                        <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
-                                <i data-lucide="credit-card" class="w-5 h-5 text-rose-300"></i>
-                            </div>
-                            <div>
-                                <p class="text-xs font-bold text-rose-200 flex items-center gap-1.5">
-                                    <span>Fatura Consolidada do Cartão</span>
-                                    <button type="button" class="help-tip-btn help-tip-btn--on-dark" data-help-key="dash_card_invoice" aria-label="Explicação da Fatura Consolidada do Cartão">?</button>
-                                </p>
-                                <div class="flex items-center gap-3 flex-wrap mt-0.5">
-                                    <span class="text-xs text-rose-200">Total: <strong id="cards-invoice-total" class="text-sm font-extrabold text-white">R$ 0,00</strong></span>
-                                    <span class="text-xs text-rose-200">Pendente: <strong id="cards-invoice-pending" class="text-sm font-extrabold text-amber-300">R$ 0,00</strong></span>
-                                    <span id="cards-invoice-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 hidden">✓ Quitada</span>
-                                </div>
-                                <p id="cards-invoice-paid-sub" class="text-[10px] text-rose-300 mt-0.5 hidden"></p>
-                            </div>
-                        </div>
-                        <button onclick="switchView('settings')" class="px-3.5 py-2 bg-white/20 hover:bg-white/30 rounded-xl text-xs font-bold text-white transition flex items-center gap-1.5">
-                            Ver Cartões <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-                        </button>
-                    </div>
-
-                    <!-- CATEGORIAS + LISTA DAS DESPESAS E RECEITAS LANÇADAS -->
-                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    <!-- TOPO 2: CONTAS BANCÁRIAS (SALDOS LÍQUIDOS + DROPDOWN DE AÇÕES) -->
+                    <div class="space-y-4">
                         <div class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm">
-                            <div class="flex items-center justify-between mb-3">
-                                <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                                    <span>Despesas por Categoria</span>
-                                    <button type="button" class="help-tip-btn" data-help-key="dash_categories_panel" aria-label="Explicação de Despesas por Categoria">?</button>
-                                </h3>
-                                <button onclick="promptNewCategory()" class="text-[11px] font-bold text-[#FF2E4D] hover:underline">+ Categoria</button>
+                            <div class="flex items-center justify-between gap-2 mb-3">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] flex-shrink-0"></span>
+                                    <h3 id="dashboard-banks-header-title" class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">Contas Bancárias</h3>
+                                    <button type="button" class="help-tip-btn flex-shrink-0" data-help-key="dash_bank_balances" aria-label="Explicação sobre Saldo nas Contas e Alinhamento">?</button>
+                                </div>
+                                <div id="dashboard-banks-actions" class="relative flex-shrink-0">
+                                    <details id="dashboard-actions-menu" class="relative">
+                                        <summary class="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 text-xs font-bold flex items-center gap-1.5 cursor-pointer list-none transition">
+                                            <i data-lucide="more-vertical" class="w-3.5 h-3.5 text-rose-400"></i>
+                                            <span>Ações</span>
+                                            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                                        </summary>
+                                        <div class="absolute right-0 mt-1.5 w-52 rounded-2xl bg-white dark:bg-[#141622] border border-slate-200 dark:border-white/10 shadow-2xl p-1.5 z-40 space-y-1">
+                                            <button type="button" onclick="this.closest('details').open = false; openBalanceAlignmentModal();" class="w-full min-h-[44px] md:min-h-[36px] px-3 py-2 rounded-xl text-left text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 flex items-center gap-2 transition">
+                                                <i data-lucide="scale" class="w-3.5 h-3.5"></i> Alinhar Saldos
+                                            </button>
+                                            <button type="button" onclick="this.closest('details').open = false; switchView('banks');" class="w-full min-h-[44px] md:min-h-[36px] px-3 py-2 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 transition">
+                                                <i data-lucide="landmark" class="w-3.5 h-3.5 text-sky-400"></i> Gerenciar Bancos
+                                            </button>
+                                            <button type="button" onclick="this.closest('details').open = false; promptNewCategory();" class="w-full min-h-[44px] md:min-h-[36px] px-3 py-2 rounded-xl text-left text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2 transition">
+                                                <i data-lucide="tag" class="w-3.5 h-3.5"></i> + Categoria
+                                            </button>
+                                        </div>
+                                    </details>
+                                </div>
                             </div>
-                            <div id="category-breakdown-list" class="space-y-2.5 text-xs"></div>
+                            <div id="dashboard-bank-balances" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
                         </div>
 
-                        <div class="lg:col-span-2 pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm">
+                        <!-- MEIO: SEÇÃO DEDICADA DE CARTÕES DE CRÉDITO (FATURAS ATUAIS E LIMITES DISPONÍVEIS) -->
+                        <div id="dashboard-credit-cards-section" class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm space-y-3.5 hidden">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-[#FF2E4D] shadow-[0_0_8px_#FF2E4D] flex-shrink-0"></span>
+                                    <h3 class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 truncate">Cartões de Crédito</h3>
+                                    <button type="button" class="help-tip-btn flex-shrink-0" data-help-key="dash_card_invoice" aria-label="Explicação sobre Faturas e Limites dos Cartões">?</button>
+                                </div>
+                                <button type="button" onclick="switchView('banks')" class="text-[11px] font-bold text-slate-400 hover:text-rose-400 flex items-center gap-1 whitespace-nowrap transition">
+                                    Gerenciar <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+
+                            <!-- CARD DE RESUMO DAS FATURAS DOS CARTÕES (COM DETALHAMENTO INDIVIDUAL) -->
+                            <div id="cards-invoice-summary" class="hidden bg-gradient-to-r from-[#12131C] via-[#171825] to-[#12131C] border border-rose-500/20 text-white p-3.5 sm:p-4 rounded-2xl shadow-sm space-y-2.5">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center flex-shrink-0">
+                                            <i data-lucide="credit-card" class="w-4 h-4 text-rose-300"></i>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-bold text-rose-200">Fatura Consolidada dos Cartões</p>
+                                            <div class="flex items-center gap-3 flex-wrap mt-0.5">
+                                                <span class="text-xs text-rose-200">Total: <strong id="cards-invoice-total" class="text-sm font-extrabold text-white">R$ 0,00</strong></span>
+                                                <span class="text-xs text-rose-200">Pendente: <strong id="cards-invoice-pending" class="text-sm font-extrabold text-amber-300">R$ 0,00</strong></span>
+                                                <span id="cards-invoice-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 hidden">✓ Quitada</span>
+                                            </div>
+                                            <p id="cards-invoice-paid-sub" class="text-[10px] text-rose-300 mt-0.5 hidden"></p>
+                                        </div>
+                                    </div>
+                                    <button onclick="switchView('settings')" class="min-h-[38px] px-3 py-1.5 bg-white/15 hover:bg-white/25 rounded-xl text-xs font-bold text-white transition inline-flex items-center gap-1 self-start sm:self-center">
+                                        Ver Cartões <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                                <div id="cards-invoice-breakdown" class="hidden pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
+                            </div>
+
+                            <div id="dashboard-credit-cards-balances" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+                        </div>
+                    </div>
+
+                    <!-- BASE (MAIOR SEÇÃO DA HOME): LANÇAMENTOS MANUAIS & PENDENTES -->
+                    <div class="border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
+                        <div class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+                                    <h3 class="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-700 dark:text-slate-100">Lançamentos Manuais & Pendentes</h3>
+                                    <button type="button" class="help-tip-btn" data-help-key="dash_tx_list" aria-label="Explicação da Lista de Lançamentos e Filtros">?</button>
+                                </div>
+                                <button type="button" onclick="openTransactionModal()" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Novo Gasto
+                                </button>
+                            </div>
                             <!-- BARRA DE FILTROS + ORDENAÇÃO DE PAGOS + CAMPO DE BUSCA -->
                             <div class="space-y-2.5 mb-4">
                                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -471,7 +500,6 @@
                                         <button type="button" onclick="toggleSelectAllVisibleTxs()" id="btn-batch-select-all" class="px-2.5 py-1.5 min-h-[34px] rounded-xl border border-white/10 bg-slate-800/80 text-slate-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition" title="Selecionar ou desmarcar títulos para ações em lote">
                                             <i data-lucide="check-square" class="w-3.5 h-3.5 text-rose-400"></i> <span id="lbl-batch-select-all">Selecionar Vários</span>
                                         </button>
-                                        <button type="button" class="help-tip-btn" data-help-key="dash_tx_list" aria-label="Explicação da Lista de Lançamentos e Filtros">?</button>
                                     </div>
                                     <div class="relative w-full sm:w-64">
                                         <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -1331,6 +1359,18 @@
                             </h4>
                             <div id="rep-nature-breakdown" class="space-y-2.5 sm:space-y-3 text-xs"></div>
                         </div>
+                    </div>
+
+                    <!-- Despesas por Categoria (movida da Home para Relatórios & Análise) -->
+                    <div data-rep-section="details" class="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-sm font-extrabold text-slate-800 dark:text-white flex items-center gap-1.5">
+                                <span>Despesas por Categoria</span>
+                                <button type="button" class="help-tip-btn" data-help-key="dash_categories_panel" aria-label="Explicação de Despesas por Categoria">?</button>
+                            </h4>
+                            <button type="button" onclick="promptNewCategory()" class="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold text-[#FF2E4D] hover:bg-rose-950/30 transition">+ Categoria</button>
+                        </div>
+                        <div id="category-breakdown-list" class="space-y-2.5 text-xs"></div>
                     </div>
                     <div class="tab-feedback-slot" data-feedback-tab="Relatórios & Análise"></div>
                 </section>
@@ -3284,8 +3324,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v33"></script>
-    <script src="js/bootstrap.js?v=20261205_v33"></script>
+    <script src="js/finance-core.js?v=20261205_v34"></script>
+    <script src="js/bootstrap.js?v=20261205_v34"></script>
 
 </body>
 </html>
