@@ -266,8 +266,13 @@
                 expenses.push(t);
                 if (t.isConsolidatedBill) {
                     const bTot = Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0);
-                    const bPaid = Math.min(bTot, Math.max(0, Number(t.paid_amount ?? t.paidAmount ?? (t.paid ? bTot : 0))));
-                    const bPend = Math.max(0, Number(t.pending_amount ?? t.pendingAmount ?? (bTot - bPaid)));
+                    let bPaid = Math.min(bTot, Math.max(0, Number(t.paid_amount ?? t.paidAmount ?? (t.paid ? bTot : 0))));
+                    let bPend = Math.max(0, Number(t.pending_amount ?? t.pendingAmount ?? (bTot - bPaid)));
+                    // Tolerância de arredondamento de até R$ 0,05 quando há pagamento registrado
+                    if (bPaid > 0 && bPend <= 0.05) {
+                        bPend = 0;
+                        bPaid = bTot;
+                    }
                     totalExpense += bTot;
                     paidExpense += bPaid;
                     if (countsInForecast) activePendingExpense += bPend;

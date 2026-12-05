@@ -2807,7 +2807,12 @@
             }
         }
 
-                function updateCardsInvoiceSummaryBanner(totalAmount, paidAmount, pendingAmount) {
+        window.scrollDashboardBanks = function(dir) {
+            const el = document.getElementById('dashboard-bank-balances');
+            if (el) el.scrollBy({ left: Number(dir || 1) * 260, behavior: 'smooth' });
+        };
+
+        function updateCardsInvoiceSummaryBanner(totalAmount, paidAmount, pendingAmount) {
             const summaryBox = document.getElementById('cards-invoice-summary');
             const totalInvoiceEl = document.getElementById('cards-invoice-total');
             const pendingEl = document.getElementById('cards-invoice-pending');
@@ -2817,13 +2822,15 @@
             if (!summaryBox || !totalInvoiceEl) return;
 
             const tAmt = Number(Number(totalAmount || 0).toFixed(2));
-            const pendAmt = Number(Number(pendingAmount || 0).toFixed(2));
+            const pAmt = Number(Number(paidAmount || 0).toFixed(2));
+            let pendAmt = Number(Number(pendingAmount || 0).toFixed(2));
+            if (pAmt > 0 && pendAmt <= 0.05) pendAmt = 0;
 
             if (tAmt > 0) {
                 summaryBox.classList.remove('hidden');
                 totalInvoiceEl.textContent = formatBRL(tAmt);
 
-                if (pendAmt > 0.009) {
+                if (pendAmt > 0.05) {
                     if (pendingEl) pendingEl.textContent = formatBRL(pendAmt);
                     if (pendingWrapEl) pendingWrapEl.classList.remove('hidden');
                     if (badgeEl) badgeEl.classList.add('hidden');
@@ -2897,13 +2904,13 @@
 
                     const limits = getCardLimits(b);
                     const hasInvoiceInMonth = faturaTotal > 0.009;
-                    const hasOpenBalanceNextCycle = !hasInvoiceInMonth && faturaPendente <= 0.009 && limits.used > 0.01;
-                    const cardStatusClass = faturaPendente > 0.009
+                    const hasOpenBalanceNextCycle = !hasInvoiceInMonth && faturaPendente <= 0.05 && limits.used > 0.01;
+                    const cardStatusClass = faturaPendente > 0.05
                         ? 'font-black text-rose-400'
                         : (hasInvoiceInMonth
                             ? 'text-emerald-400 font-extrabold'
                             : (hasOpenBalanceNextCycle ? 'text-amber-300 font-extrabold' : 'text-slate-400 font-bold'));
-                    const cardStatusHtml = faturaPendente > 0.009
+                    const cardStatusHtml = faturaPendente > 0.05
                         ? `<span>⏳ A pagar: ${formatBRL(faturaPendente)}</span>`
                         : (hasInvoiceInMonth
                             ? '<span>✓ Fatura quitada</span>'
@@ -2912,12 +2919,12 @@
                                 : '<span>Sem gastos no mês</span>'));
                     const cardFooterLeftText = faturaPaga > 0.009
                         ? `Pago: ${formatBRL(faturaPaga)}`
-                        : (faturaPendente > 0.009
+                        : (faturaPendente > 0.05
                             ? 'Aguardando pagamento'
                             : (hasOpenBalanceNextCycle ? 'Fatura em processamento' : 'Sem pendências'));
 
                     creditCardsHtml.push(`
-                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card !bg-gradient-to-br !from-[#1c1026] !via-[#141326] !to-[#221022] !border-rose-500/40 ring-1 ring-fuchsia-500/20 p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0 snap-start">
+                        <div onclick="openEditBankModal('${escapeJsAttr(b.id)}')" class="pluggy-bank-card !bg-gradient-to-br !from-[#1c1026] !via-[#141326] !to-[#221022] !border-rose-500/40 ring-1 ring-fuchsia-500/20 p-3 sm:p-4 cursor-pointer flex flex-col justify-between group active:scale-[0.98] transition-transform min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0">
                             <div class="flex items-start justify-between gap-1.5 pb-1">
                                 <div class="flex items-center gap-2 min-w-0">
                                     <div class="pluggy-chip" title="Cartão de Crédito"></div>
@@ -3008,7 +3015,7 @@
                     : `Pendente: ${formatBRL(metrics.pendingExpenseMonth)}`;
 
                 cashBanksHtml.push(`
-                    <div ${clickHandler} class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0 snap-start">
+                    <div ${clickHandler} class="pluggy-bank-card p-3 sm:p-4 cursor-pointer flex flex-col justify-between group min-w-[240px] max-w-[265px] sm:min-w-0 sm:max-w-none flex-shrink-0">
                         <div class="flex items-start justify-between gap-1.5 pb-1">
                             <div class="flex items-center gap-1.5 min-w-0">
                                 <span class="text-base sm:text-lg flex-shrink-0">${escapeHtml(b.emoji || '🏦')}</span>
@@ -5444,7 +5451,11 @@ function openBankModal() {
             } else {
                 paid = Math.min(total, Number((advanceTotal + settledPay).toFixed(2)));
                 pending = Math.max(0, Number((total - paid).toFixed(2)));
-                status = pending <= 0.009 ? 'PAID' : 'OPEN';
+                if (paid > 0 && pending <= 0.05) {
+                    pending = 0;
+                    paid = Number(total.toFixed(2));
+                }
+                status = pending <= 0.05 && (paid > 0 || total <= 0.009) ? 'PAID' : 'OPEN';
             }
 
             return {
@@ -5793,7 +5804,12 @@ function openBankModal() {
         function getCardInvoiceForBank(b, monthKey) {
             const map = computeCardInvoicesForMonth(monthKey);
             const entry = b ? map.get(String(b.id)) : null;
-            if (entry) return entry;
+            if (entry) {
+                if (Number(entry.paid || 0) > 0 && Number(entry.pending || 0) <= 0.05) {
+                    return Object.assign({}, entry, { pending: 0, paid: Number(entry.total || entry.paid || 0), status: 'PAID' });
+                }
+                return entry;
+            }
             const total = getInvoiceTotalForCardBank(b, monthKey);
             return { bank: b, total, paid: 0, pending: total, status: total <= 0.009 ? 'PAID' : 'OPEN' };
         }
@@ -11231,6 +11247,10 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 }
                 billPaidAmount = Number(t.paid_amount ?? t.paidAmount ?? (invEntry ? Math.min(invEntry.paid, billTotalAmount) : 0));
                 billPendingAmount = Number(t.pending_amount ?? t.pendingAmount ?? Math.max(0, Number((billTotalAmount - billPaidAmount).toFixed(2))));
+                if (billPaidAmount > 0 && billPendingAmount <= 0.05) {
+                    billPendingAmount = 0;
+                    billPaidAmount = billTotalAmount;
+                }
             }
 
             const kindBadgeHtml = isConsolidatedBill

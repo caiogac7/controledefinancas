@@ -308,3 +308,35 @@ test('Conciliação multi-pagamento (1:M e N:M) soma débitos do extrato, dedupl
     const sumAllocated = Number(batchToMulti.allocations.reduce((a, x) => a + x.reconciledAmount, 0).toFixed(2));
     assert.equal(sumAllocated, 900);
 });
+
+test('Fatura consolidada com resíduo de até 5 centavos após pagamento conta como quitada na previsão do mês', () => {
+    const forecast = FinanCore.computeMonthOperationalForecast([
+        {
+            id: 9001,
+            type: 'expense',
+            isConsolidatedBill: true,
+            bankId: 'card_mp',
+            total_amount: 3062.02,
+            paid_amount: 3062.01,
+            pending_amount: 0.01
+        },
+        {
+            id: 9002,
+            type: 'expense',
+            bankId: 'bank_mp',
+            amount: 1430.00,
+            paid: false
+        },
+        {
+            id: 9003,
+            type: 'income',
+            bankId: 'bank_mp',
+            amount: 295.00,
+            paid: false
+        }
+    ], 1169.31);
+
+    assert.equal(forecast.pendingExpense, 1430.00);
+    assert.equal(forecast.pendingIncome, 295.00);
+    assert.equal(forecast.projectedEndOfMonthBalance, 34.31);
+});
