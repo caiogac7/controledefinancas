@@ -8943,6 +8943,8 @@ function openBankModal() {
             const headerNameEl = document.getElementById('header-user-name');
             const sidebarNameEl = document.getElementById('sidebar-user-name');
             const sidebarEmailEl = document.getElementById('sidebar-user-email');
+            const drawerNameEl = document.getElementById('drawer-user-name');
+            const drawerEmailEl = document.getElementById('drawer-user-email');
 
             if (headerNameEl) headerNameEl.textContent = privacyMode ? 'Modo Privado' : (currentUser.name || 'Controle');
             if (sidebarNameEl) {
@@ -8954,14 +8956,16 @@ function openBankModal() {
                 sidebarEmailEl.innerHTML = escapeHtml(maskedEmail).replace('@', '<wbr>@');
                 sidebarEmailEl.title = rawEmail;
             }
+            if (drawerNameEl) drawerNameEl.textContent = formatSensitiveLabel(rawName);
+            if (drawerEmailEl) drawerEmailEl.textContent = formatSensitiveLabel(rawEmail);
 
             document.getElementById('prof-name').value = currentUser.name || '';
             document.getElementById('prof-phone').value = currentUser.phone || '';
             document.getElementById('prof-email-display').textContent = currentUser.email || '';
 
             const hasPhoto = Boolean(currentUser.photo);
-            const photoIds = ['header-user-photo', 'sidebar-user-photo', 'prof-photo-preview'];
-            const initIds = ['header-user-initials', 'sidebar-user-initials', 'prof-photo-placeholder'];
+            const photoIds = ['header-user-photo', 'sidebar-user-photo', 'drawer-user-photo', 'prof-photo-preview'];
+            const initIds = ['header-user-initials', 'sidebar-user-initials', 'drawer-user-initials', 'prof-photo-placeholder'];
 
             photoIds.forEach(id => {
                 const img = document.getElementById(id);
@@ -8979,6 +8983,8 @@ function openBankModal() {
                 if (hasPhoto) el.classList.add('hidden');
                 else el.classList.remove('hidden');
             });
+
+            if (typeof syncAdminNavShortcuts === 'function') syncAdminNavShortcuts();
         }
 
         async function handleSaveProfile(e) {
@@ -9148,9 +9154,53 @@ function openBankModal() {
         // ==========================================
         // NAVEGAÇÃO E VISUALIZAÇÕES
         // ==========================================
+        const _VIEW_PAGE_TITLES = {
+            dashboard: 'Visão Geral do Planejamento',
+            banks: 'Bancos, Cofrinhos & Cartões',
+            installments: 'Compras Parceladas',
+            advisor: 'Consultor Financeiro IA',
+            reports: 'Relatórios & Análise',
+            settings: 'Configurações & Família'
+        };
+
+        function syncAdminNavShortcuts() {
+            const isAdminUser = currentUser?.role === 'admin' || [
+                'caiogarcia2020@gmail.com',
+                'caiogarcia.sup.shop@alterdata.com.br',
+                'controledefinan@gmail.com'
+            ].includes(currentUser?.email);
+            ['nav-desk-admin', 'nav-drawer-admin'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.toggle('hidden', !isAdminUser);
+            });
+        }
+
+        function openMobileNavDrawer() {
+            const drawer = document.getElementById('mobile-nav-drawer');
+            if (!drawer) return;
+            syncAdminNavShortcuts();
+            drawer.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeMobileNavDrawer() {
+            const drawer = document.getElementById('mobile-nav-drawer');
+            if (!drawer) return;
+            drawer.classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+
         function switchView(viewName, options = {}) {
             const views = ['dashboard', 'banks', 'installments', 'advisor', 'reports', 'settings'];
             _activeViewName = views.includes(viewName) ? viewName : 'dashboard';
+            closeMobileNavDrawer();
+            syncAdminNavShortcuts();
+
+            const deskTitleEl = document.getElementById('desktop-page-title');
+            if (deskTitleEl) {
+                deskTitleEl.textContent = _VIEW_PAGE_TITLES[_activeViewName] || 'Visão Geral do Planejamento';
+            }
 
             views.forEach(v => {
                 const sec = document.getElementById(`view-${v}`);
@@ -9163,13 +9213,28 @@ function openBankModal() {
                         : 'w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.06] transition-all text-left';
                 }
 
+                const drawerBtn = document.getElementById(`nav-drawer-${v}`);
+                if (drawerBtn) {
+                    drawerBtn.className = v === _activeViewName
+                        ? 'w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-[#FF2E4D] to-[#E61937] text-white shadow-md shadow-rose-950/30 text-left'
+                        : 'w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-left';
+                }
+
                 const mobBtn = document.getElementById(`nav-mob-${v}`);
                 if (mobBtn) {
                     mobBtn.className = v === _activeViewName
-                        ? 'flex flex-col items-center py-1 px-2 text-[#FF2E4D] dark:text-[#FF2E4D] font-bold'
-                        : 'flex flex-col items-center py-1 px-2 text-slate-400 font-semibold';
+                        ? 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-[#FF2E4D] font-bold'
+                        : 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold';
                 }
             });
+
+            const mobMenuBtn = document.getElementById('nav-mob-menu');
+            if (mobMenuBtn) {
+                const isDrawerRouteActive = ['installments', 'reports', 'settings'].includes(_activeViewName);
+                mobMenuBtn.className = isDrawerRouteActive
+                    ? 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-[#FF2E4D] font-bold'
+                    : 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold';
+            }
 
             if (_dirtyViews[_activeViewName] && typeof renderSingleView === 'function') {
                 renderSingleView(_activeViewName);
@@ -9300,11 +9365,15 @@ function openBankModal() {
             const iconSidebar = document.getElementById('sidebar-privacy-icon');
             const labelSidebar = document.getElementById('sidebar-privacy-label');
             const btnSidebar = document.getElementById('btn-sidebar-privacy');
+            const iconDrawer = document.getElementById('drawer-privacy-icon');
+            const labelDrawer = document.getElementById('drawer-privacy-label');
 
             const iconName = privacyMode ? 'eye-off' : 'eye';
             if (iconHeader) iconHeader.setAttribute('data-lucide', iconName);
             if (iconSidebar) iconSidebar.setAttribute('data-lucide', iconName);
             if (labelSidebar) labelSidebar.textContent = privacyMode ? 'Mostrar valores' : 'Ocultar valores';
+            if (iconDrawer) iconDrawer.setAttribute('data-lucide', iconName);
+            if (labelDrawer) labelDrawer.textContent = privacyMode ? 'Mostrar valores' : 'Ocultar valores';
             if (btnHeader) {
                 btnHeader.setAttribute('aria-pressed', privacyMode ? 'true' : 'false');
                 btnHeader.title = privacyMode ? 'Mostrar valores' : 'Ocultar valores';
