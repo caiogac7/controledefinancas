@@ -8352,6 +8352,31 @@ function openBankModal() {
                 rawList = jsonList.length > 0 ? jsonList : relList;
             }
 
+            // Mescla estado autoritativo da tabela relacional public.transactions sobre jsonList/localList (evita perder conciliações gravadas via RPC no F5)
+            if (relList.length > 0 && rawList !== relList && Array.isArray(rawList)) {
+                const relById = new Map(relList.map(r => [Number(r.id), r]));
+                rawList = rawList.map(item => {
+                    const relItem = relById.get(Number(item.id));
+                    if (!relItem) return item;
+                    const relHasReconciliation = Boolean(relItem.reconciledWithStatement);
+                    const relPaidNewer = Boolean(relItem.paid) && !item.paid;
+                    if (relHasReconciliation || relPaidNewer) {
+                        return {
+                            ...item,
+                            paid: Boolean(relItem.paid),
+                            paidAt: relItem.paidAt || item.paidAt || '',
+                            reconciledWithStatement: Boolean(relItem.reconciledWithStatement),
+                            reconciledFitid: relItem.reconciledFitid || item.reconciledFitid || '',
+                            reconciledAt: relItem.reconciledAt || item.reconciledAt || '',
+                            amount: Number(relItem.amount || item.amount || 0),
+                            originalAmount: relItem.originalAmount ?? item.originalAmount,
+                            bankId: relItem.bankId || item.bankId
+                        };
+                    }
+                    return item;
+                });
+            }
+
             // Enriquecimento cruzado de Faturas Consolidadas entre rawList, relList e creditBills (garante total_amount e paid_amount no F5)
             rawList.forEach(item => {
                 if (!item || !item.isConsolidatedBill) return;
@@ -12324,6 +12349,22 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             return Number(tx.amount || 0);
         }
 
+        /** Espelha transactions_json em profiles e localStorage após RPCs diretas de conciliação/desconciliação. */
+        async function syncTransactionsJsonMirror(userId, txList) {
+            if (!userId || !Array.isArray(txList)) return;
+            try {
+                localStorage.setItem(`financas_backup_${userId}`, JSON.stringify(txList));
+            } catch (_) {}
+            try {
+                await supabaseClient
+                    .from('profiles')
+                    .update({ transactions_json: txList, updated_at: getSaoPauloTimestamp() })
+                    .eq('id', userId);
+            } catch (err) {
+                console.warn('[CloudDB] Aviso ao espelhar transactions_json:', err);
+            }
+        }
+
         async function confirmQuickPayReconciled(fitid, amount, dateStr, stmtCount = 1) {
             if (!currentQuickPayTx) return;
             const targetTxId = currentQuickPayTx.id;
@@ -12375,6 +12416,8 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     });
                     if (rpcErr) {
                         await CloudDB.saveUserData(currentUser.id, currentUser, transactions);
+                    } else {
+                        await syncTransactionsJsonMirror(currentUser.id, transactions);
                     }
                 } catch (_) {
                     await CloudDB.saveUserData(currentUser.id, currentUser, transactions);
@@ -13315,6 +13358,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                             }));
                             await supabaseClient.from('transactions').upsert(updatedRows, { onConflict: 'id' });
                         }
+                        await syncTransactionsJsonMirror(currentUser.id, transactions);
                     } catch (syncErr) {
                         console.error('[Conciliação] Erro inesperado ao sincronizar com banco:', syncErr);
                     }
@@ -13336,6 +13380,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             renderAll();
 
             if (currentUser) {
+                currentUser.transactions_json = transactions;
                 try {
                     await supabaseClient.rpc('undo_reconciliation_batch', {
                         target_user_id: currentUser.id,
@@ -13353,6 +13398,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                         updated_at: getSaoPauloTimestamp()
                     }).eq('id', Number(txId));
                 }
+                await syncTransactionsJsonMirror(currentUser.id, transactions);
             }
             showActionToast(`↩️ Conciliação de "${getBaseDescription(tx.desc)}" desfeita! Valor original (${formatBRL(origAmt)}) restaurado.`);
         }
@@ -13378,6 +13424,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             renderAll();
 
             if (currentUser) {
+                currentUser.transactions_json = transactions;
                 try {
                     await supabaseClient.rpc('undo_reconciliation_by_fitid', {
                         target_user_id: currentUser.id,
@@ -13395,6 +13442,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                         updated_at: getSaoPauloTimestamp()
                     }).in('id', ids);
                 }
+                await syncTransactionsJsonMirror(currentUser.id, transactions);
             }
             showActionToast(`↩️ Lote de ${affected.length} lançamento(s) desconciliado e restaurado para Pendente!`);
         }
