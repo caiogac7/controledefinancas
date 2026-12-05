@@ -17,12 +17,12 @@
         { id: 'widget-kpi-balance', label: 'Saldo Atual e Previsto', visible: true, order: 1 },
         { id: 'widget-kpi-income', label: 'Receitas do Mês', visible: true, order: 2 },
         { id: 'widget-kpi-expense', label: 'Despesas do Mês', visible: true, order: 3 },
-        { id: 'widget-kpi-paid', label: 'Quitação do Mês', visible: true, order: 4 },
-        { id: 'dashboard-next-month-card', label: 'Prévia e Alertas do Próximo Mês', visible: true, order: 5 },
-        { id: 'dashboard-budgets-widget', label: 'Limites por Categoria', visible: true, order: 6 },
-        { id: 'dashboard-balance-projection-card', label: 'Projeção Diária de Saldo', visible: true, order: 7 },
+        { id: 'widget-cashflow-donut', label: 'Despesas/Receitas por Categoria', visible: true, order: 4 },
+        { id: 'dashboard-budgets-widget', label: 'Limites por Categoria', visible: true, order: 5 },
+        { id: 'dashboard-next-month-card', label: 'Prévia e Alertas do Próximo Mês', visible: true, order: 6 },
+        { id: 'widget-kpi-paid', label: 'Quitação do Mês', visible: true, order: 7 },
         { id: 'widget-cashflow-comparison', label: 'Fluxo Comparativo', visible: true, order: 8 },
-        { id: 'widget-cashflow-donut', label: 'Despesas/Receitas por Categoria', visible: true, order: 9 },
+        { id: 'dashboard-balance-projection-card', label: 'Projeção Diária de Saldo', visible: true, order: 9 },
         { id: 'dashboard-bank-accounts-card', label: 'Contas Bancárias & Cartões', visible: true, order: 10 },
         { id: 'dashboard-transactions-section', label: 'Lista de Lançamentos e Parcelas', visible: true, order: 11 }
     ];
@@ -108,7 +108,7 @@
         const maxExplicitOrder = merged.reduce((mx, item) => Math.max(mx, item.order), 0);
 
         // Quando já há ordem salva pelo usuário, widgets novos entram após os explícitos;
-        // no layout inicial (sem ordem salva), cartões entram logo após os 4 KPIs (4.1..).
+        // no layout inicial (sem ordem salva), cartões entram logo após Quitação do Mês (7.1..).
         let dynamicOffset = 0;
         extrasById.forEach((label, id) => {
             if (seen.has(id)) return;
@@ -120,15 +120,15 @@
                 label,
                 visible: true,
                 order: hasExplicitOrder
-                    ? (maxExplicitOrder + (isCard ? 4.1 : 100) + dynamicOffset)
-                    : (isCard ? (4.1 + dynamicOffset) : (merged.length + 20))
+                    ? (maxExplicitOrder + (isCard ? 7.1 : 100) + dynamicOffset)
+                    : (isCard ? (7.1 + dynamicOffset) : (merged.length + 20))
             });
         });
 
         DEFAULT_LAYOUT.forEach(def => {
             if (!seen.has(def.id)) {
                 seen.add(def.id);
-                const defaultPos = def.order + (def.order > 4 ? 0.5 : 0);
+                const defaultPos = def.order + (def.order > 7 ? 0.5 : 0);
                 merged.push({
                     ...def,
                     order: hasExplicitOrder ? (maxExplicitOrder + defaultPos) : defaultPos
