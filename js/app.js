@@ -12326,17 +12326,31 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         }
 
         // Calcula valores reais olhando cada parcela futura e passada na base de dados (sem multiplicar cegamente o valor do mês atual)
+        function getInstallmentSeriesCompositeKey(tx) {
+            const m = String(tx?.inst || '').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+            const tot = m ? Number(m[2]) : 1;
+            const bankKey = String(tx?.bankId || tx?.bank_id || 'bank_geral');
+            const amtBucket = Math.round(Number(tx?.amount || 0));
+            return `${normalizeSeriesName(tx?.desc)}|tot:${tot}|bank:${bankKey}|amt:${amtBucket}`;
+        }
+
         function computeInstallmentSeriesMetrics(txItem, currentMonthKey) {
             const [curRaw, totRaw] = String(txItem.inst || '1/1').split('/').map(Number);
             const cur = Math.max(1, curRaw || 1);
             const tot = Math.max(cur, totRaw || 1);
             const baseKey = normalizeSeriesName(txItem.desc);
+            const itemBankId = String(txItem.bankId || txItem.bank_id || 'bank_geral');
+            const itemAmount = Number(txItem.amount || 0);
 
-            const siblings = transactions.filter(s =>
-                s.type === txItem.type &&
-                normalizeSeriesName(s.desc) === baseKey &&
-                String(s.inst || '').includes('/')
-            );
+            const siblings = transactions.filter(s => {
+                if (!s || s.type !== txItem.type) return false;
+                if (normalizeSeriesName(s.desc) !== baseKey) return false;
+                const m = String(s.inst || '').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+                if (!m || Number(m[2]) !== tot) return false;
+                const sBankId = String(s.bankId || s.bank_id || 'bank_geral');
+                if (itemBankId && sBankId && sBankId !== itemBankId) return false;
+                return Math.abs((Number(s.amount) || 0) - itemAmount) <= 1.00;
+            });
 
             const byInstNum = new Map();
             const byMonthKey = new Map();
@@ -12390,7 +12404,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const seriesAnchorOrder = new Map();
             transactions.forEach(tx => {
                 if (tx.type === 'expense' && /^\d+\s*\/\s*\d+$/.test(String(tx.inst || '').trim())) {
-                    const sKey = normalizeSeriesName(tx.desc);
+                    const sKey = getInstallmentSeriesCompositeKey(tx);
                     const txId = Number(tx.id) || 0;
                     if (!seriesAnchorOrder.has(sKey) || txId < seriesAnchorOrder.get(sKey)) {
                         seriesAnchorOrder.set(sKey, txId);
@@ -12400,8 +12414,8 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const installments = monthTxs
                 .filter(t => t.type === 'expense' && /^\d+\s*\/\s*\d+$/.test(String(t.inst || '').trim()))
                 .sort((a, b) => {
-                    const aOrder = seriesAnchorOrder.get(normalizeSeriesName(a.desc)) ?? (Number(a.id) || 0);
-                    const bOrder = seriesAnchorOrder.get(normalizeSeriesName(b.desc)) ?? (Number(b.id) || 0);
+                    const aOrder = seriesAnchorOrder.get(getInstallmentSeriesCompositeKey(a)) ?? (Number(a.id) || 0);
+                    const bOrder = seriesAnchorOrder.get(getInstallmentSeriesCompositeKey(b)) ?? (Number(b.id) || 0);
                     return aOrder - bOrder;
                 });
             const fixedTxs = monthTxs.filter(t => t.type === 'expense' && String(t.inst || '').toLowerCase() === 'fixa' && !t.isInitialBalance && !t.isBalanceAdjustment);
