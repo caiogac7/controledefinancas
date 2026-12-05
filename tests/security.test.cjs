@@ -59,7 +59,7 @@ test('verifyWebhookAuth falha fechado quando PLUGGY_WEBHOOK_SECRET não está co
     assert.equal(result.reason, 'secret_not_configured');
 });
 
-test('verifyWebhookAuth rejeita segredo inválido e aceita segredo válido via header, Bearer, query e HMAC-SHA256', () => {
+test('verifyWebhookAuth rejeita segredo inválido e na URL (?secret=), aceitando apenas header, Bearer e HMAC-SHA256', () => {
     const secret = 'segredo_super_forte_teste_12345';
 
     const bad = verifyWebhookAuth({ headers: { 'x-webhook-secret': 'errado' }, body: {} }, secret);
@@ -75,8 +75,8 @@ test('verifyWebhookAuth rejeita segredo inválido e aceita segredo válido via h
     assert.equal(byBearer.method, 'bearer_secret');
 
     const byQuery = verifyWebhookAuth({ headers: {}, query: { secret }, body: {} }, secret);
-    assert.equal(byQuery.ok, true);
-    assert.equal(byQuery.method, 'query_secret');
+    assert.equal(byQuery.ok, false);
+    assert.equal(byQuery.reason, 'invalid_credentials');
 
     const body = { event: 'item/updated', itemId: 'abcdef123456' };
     const sig = crypto.createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex');

@@ -45,13 +45,10 @@ let lastAiEngineUsed = 'Google Gemini';
 
 function getStoredAiKey() {
     try {
-        // 1. Prioridade absoluta: registro do usuário autenticado em memória (vindo do banco de dados)
-        const profileKey = String(currentUser?.settings_json?.geminiApiKey || '').trim();
-        if (profileKey) {
-            if (currentUser?.id) {
-                localStorage.setItem(`gemini_api_key_${currentUser.id}`, profileKey);
-            }
-            return profileKey;
+        // 1. Prioridade absoluta: segredo carregado apenas para a sessão do próprio usuário (tabela user_private_secrets)
+        const privKey = String(currentUser?._privateGeminiKey || currentUser?.settings_json?.geminiApiKey || '').trim();
+        if (privKey) {
+            return privKey;
         }
         // 2. Cache secundário estritamente isolado pelo ID do usuário logado
         if (currentUser?.id) {
@@ -68,30 +65,42 @@ function getStoredAiKey() {
 
 async function fetchUserGeminiApiKey() {
     try {
-        // 1. Tenta obter da memória do perfil já carregado
-        let key = String(currentUser?.settings_json?.geminiApiKey || '').trim();
+        // 1. Tenta obter da memória privada da sessão do usuário
+        let key = String(currentUser?._privateGeminiKey || '').trim();
         if (key) {
             return key;
         }
 
-        // 2. Se não estiver em memória ou estiver vazia, faz o fetch diretamente no banco do usuário autenticado
+        // 2. Busca na tabela privada user_private_secrets (RLS estrito por auth.uid() = user_id)
         if (currentUser?.id && typeof supabaseClient !== 'undefined' && supabaseClient) {
-            const { data, error } = await supabaseClient
-                .from('profiles')
-                .select('settings_json')
-                .eq('id', currentUser.id)
+            const { data: secRow, error: secErr } = await supabaseClient
+                .from('user_private_secrets')
+                .select('gemini_api_key')
+                .eq('user_id', currentUser.id)
                 .maybeSingle();
 
-            if (!error && data?.settings_json) {
-                if (!currentUser.settings_json || typeof currentUser.settings_json !== 'object') {
-                    currentUser.settings_json = {};
+            if (!secErr && secRow?.gemini_api_key) {
+                const privKey = String(secRow.gemini_api_key || '').trim();
+                if (privKey) {
+                    currentUser._privateGeminiKey = privKey;
+                    localStorage.setItem(`gemini_api_key_${currentUser.id}`, privKey);
+                    return privKey;
                 }
-                const dbKey = String(data.settings_json.geminiApiKey || '').trim();
-                if (dbKey) {
-                    currentUser.settings_json.geminiApiKey = dbKey;
-                    localStorage.setItem(`gemini_api_key_${currentUser.id}`, dbKey);
-                    return dbKey;
+            }
+
+            // Migração automática caso exista chave legada em settings_json
+            const legacyKey = String(currentUser?.settings_json?.geminiApiKey || '').trim();
+            if (legacyKey) {
+                currentUser._privateGeminiKey = legacyKey;
+                await supabaseClient.from('user_private_secrets').upsert({
+                    user_id: currentUser.id,
+                    gemini_api_key: legacyKey,
+                    updated_at: getSaoPauloTimestamp()
+                }, { onConflict: 'user_id' });
+                if (currentUser.settings_json) {
+                    delete currentUser.settings_json.geminiApiKey;
                 }
+                return legacyKey;
             }
         }
 
@@ -99,12 +108,13 @@ async function fetchUserGeminiApiKey() {
         if (currentUser?.id) {
             const cached = String(localStorage.getItem(`gemini_api_key_${currentUser.id}`) || '').trim();
             if (cached) {
+                currentUser._privateGeminiKey = cached;
                 return cached;
             }
         }
         return '';
     } catch (err) {
-        console.warn('Erro ao buscar chave Gemini no perfil do usuário:', err);
+        console.warn('Erro ao buscar chave Gemini privada do usuário:', err);
         return getStoredAiKey();
     }
 }
@@ -138,25 +148,32 @@ async function saveAiKeySettings() {
 
         if (keyVal) {
             if (currentUser?.id) {
+                currentUser._privateGeminiKey = keyVal;
                 localStorage.setItem(`gemini_api_key_${currentUser.id}`, keyVal);
-                if (!currentUser.settings_json || typeof currentUser.settings_json !== 'object') {
-                    currentUser.settings_json = {};
-                }
-                currentUser.settings_json.geminiApiKey = keyVal;
-                await supabaseClient.from('profiles').update({
-                    settings_json: currentUser.settings_json,
+                await supabaseClient.from('user_private_secrets').upsert({
+                    user_id: currentUser.id,
+                    gemini_api_key: keyVal,
                     updated_at: getSaoPauloTimestamp()
-                }).eq('id', currentUser.id);
+                }, { onConflict: 'user_id' });
+                if (currentUser.settings_json && 'geminiApiKey' in currentUser.settings_json) {
+                    delete currentUser.settings_json.geminiApiKey;
+                    await supabaseClient.from('profiles').update({
+                        settings_json: currentUser.settings_json,
+                        updated_at: getSaoPauloTimestamp()
+                    }).eq('id', currentUser.id);
+                }
             }
             window.lastGeminiError = null;
             if (typeof showSystemAlert === 'function') {
-                showSystemAlert('Chave de API do Gemini salva com sucesso no seu perfil!', 'success');
+                showSystemAlert('Chave de API do Gemini salva no seu cofre privado!', 'success');
             }
         } else {
             if (currentUser?.id) {
+                delete currentUser._privateGeminiKey;
                 localStorage.removeItem(`gemini_api_key_${currentUser.id}`);
+                await supabaseClient.from('user_private_secrets').delete().eq('user_id', currentUser.id);
             }
-            if (currentUser?.id && currentUser.settings_json) {
+            if (currentUser?.id && currentUser.settings_json && 'geminiApiKey' in currentUser.settings_json) {
                 delete currentUser.settings_json.geminiApiKey;
                 await supabaseClient.from('profiles').update({
                     settings_json: currentUser.settings_json,

@@ -67,8 +67,29 @@ module.exports = async function handler(req, res) {
         clientUserId: String(authCheck.user.id)
       }
     };
-    if (rawBody.itemId && /^[a-zA-Z0-9-]{10,64}$/.test(String(rawBody.itemId))) {
-      bodyPayload.itemId = String(rawBody.itemId);
+    if (rawBody.itemId) {
+      const requestedItemId = String(rawBody.itemId).trim();
+      if (!/^[a-zA-Z0-9-]{10,64}$/.test(requestedItemId)) {
+        return res.status(400).json({ error: 'Identificador itemId inválido.', erro: 'Identificador itemId inválido.' });
+      }
+      // Verificação fail-closed de propriedade do itemId antes de emitir Connect Token de reconexão
+      const itemCheckResp = await fetch(`https://api.pluggy.ai/items/${encodeURIComponent(requestedItemId)}`, {
+        headers: { 'X-API-KEY': apiKey }
+      });
+      if (!itemCheckResp.ok) {
+        return res.status(403).json({
+          error: 'Não foi possível confirmar propriedade da conexão bancária.',
+          erro: 'Não foi possível confirmar propriedade da conexão bancária.'
+        });
+      }
+      const itemData = await itemCheckResp.json();
+      if (!itemData?.clientUserId || String(itemData.clientUserId) !== String(authCheck.user.id)) {
+        return res.status(403).json({
+          error: 'Acesso negado: esta conexão bancária pertence a outro usuário.',
+          erro: 'Acesso negado: esta conexão bancária pertence a outro usuário.'
+        });
+      }
+      bodyPayload.itemId = requestedItemId;
     }
 
     // Criar o connect token

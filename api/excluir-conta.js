@@ -56,25 +56,108 @@ module.exports = async function handler(req, res) {
             'Prefer': 'return=minimal'
         };
 
-        // 1. Exclui registros das tabelas relacionais do usuário
-        const tables = ['transactions', 'bank_statements', 'credit_bills', 'credit_cards', 'banks', 'categories'];
-        await Promise.all([
-            ...tables.map(t => fetch(`${SUPABASE_URL}/rest/v1/${t}?user_id=eq.${encodeURIComponent(userId)}`, { method: 'DELETE', headers })),
-            fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, { method: 'DELETE', headers })
-        ]);
-
-        // 2. Exclui o usuário do Supabase Auth se a Service Role Key estiver configurada
-        if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-            const delUserRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
-                method: 'DELETE',
-                headers: {
-                    'apikey': process.env.SUPABASE_SERVICE_ROLE_KEY,
-                    'Authorization': `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`
+        // 0. Revoga conexões ativas na Pluggy antes de apagar os registros locais (LGPD)
+        if (process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET) {
+            try {
+                const banksRes = await fetch(`${SUPABASE_URL}/rest/v1/banks?select=pluggy_item_id&user_id=eq.${encodeURIComponent(userId)}`, {
+                    headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${bearer}` }
+                });
+                if (banksRes.ok) {
+                    const bankRows = await banksRes.json();
+                    const itemIds = Array.from(new Set(
+                        (Array.isArray(bankRows) ? bankRows : [])
+                            .map(b => String(b?.pluggy_item_id || '').trim())
+                            .filter(id => /^[a-zA-Z0-9-]{10,64}$/.test(id))
+                    ));
+                    if (itemIds.length > 0) {
+                        const pAuthRes = await fetch('https://api.pluggy.ai/auth', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                clientId: process.env.PLUGGY_CLIENT_ID,
+                                clientSecret: process.env.PLUGGY_CLIENT_SECRET
+                            })
+                        });
+                        if (pAuthRes.ok) {
+                            const { apiKey } = await pAuthRes.json();
+                            if (apiKey) {
+                                await Promise.allSettled(
+                                    itemIds.map(id => fetch(`https://api.pluggy.ai/items/${encodeURIComponent(id)}`, {
+                                        method: 'DELETE',
+                                        headers: { 'X-API-KEY': apiKey }
+                                    }))
+                                );
+                            }
+                        }
+                    }
                 }
-            });
-            if (!delUserRes.ok) {
-                console.error('Erro ao excluir auth.users:', await delUserRes.text().catch(() => ''));
+            } catch (pluggyErr) {
+                console.warn('Aviso ao revogar conexões Pluggy na exclusão de conta:', pluggyErr?.message || pluggyErr);
             }
+        }
+
+        // 1. Exclui registros das tabelas relacionais do usuário verificando cada resposta
+        const tables = [
+            'transactions',
+            'bank_statements',
+            'credit_bills',
+            'credit_cards',
+            'banks',
+            'categories',
+            'category_budgets',
+            'daily_summaries',
+            'balance_audits',
+            'purchase_simulations',
+            'user_private_secrets'
+        ];
+        const deleteRequests = [
+            ...tables.map(t => ({
+                label: t,
+                promise: fetch(`${SUPABASE_URL}/rest/v1/${t}?user_id=eq.${encodeURIComponent(userId)}`, { method: 'DELETE', headers })
+            })),
+            {
+                label: 'account_links',
+                promise: fetch(`${SUPABASE_URL}/rest/v1/account_links?or=(owner_id.eq.${encodeURIComponent(userId)},member_id.eq.${encodeURIComponent(userId)})`, { method: 'DELETE', headers })
+            },
+            {
+                label: 'profiles',
+                promise: fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, { method: 'DELETE', headers })
+            }
+        ];
+
+        const settledDeletes = await Promise.all(deleteRequests.map(async d => {
+            const r = await d.promise;
+            return { label: d.label, ok: r.ok, status: r.status, text: r.ok ? '' : await r.text().catch(() => '') };
+        }));
+
+        const failedDeletes = settledDeletes.filter(r => !r.ok);
+        if (failedDeletes.length > 0) {
+            console.error('Falha ao excluir dados relacionais da conta:', failedDeletes);
+            return res.status(500).json({
+                sucesso: false,
+                erro: `Não foi possível remover todos os dados (${failedDeletes.map(f => f.label).join(', ')}). A conta Auth foi preservada para nova tentativa.`
+            });
+        }
+
+        // 2. Exclui o usuário do Supabase Auth verificando sucesso
+        if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+            return res.status(500).json({
+                sucesso: false,
+                erro: 'SUPABASE_SERVICE_ROLE_KEY ausente no servidor para concluir a remoção no Auth.'
+            });
+        }
+
+        const delUserRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+            method: 'DELETE',
+            headers: {
+                'apikey': process.env.SUPABASE_SERVICE_ROLE_KEY,
+                'Authorization': `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`
+            }
+        });
+        if (!delUserRes.ok) {
+            const authErr = await delUserRes.text().catch(() => '');
+            console.error('Erro ao excluir auth.users:', authErr);
+            return res.status(500).json({ sucesso: false, erro: 'Falha ao remover usuário do sistema de autenticação.' });
         }
 
         return res.status(200).json({ sucesso: true });

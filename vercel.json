@@ -8,6 +8,11 @@
       "schedule": "0 10 * * *"
     }
   ],
+  "functions": {
+    "api/pluggy-sync.js": { "maxDuration": 30 },
+    "api/parse-expense.js": { "maxDuration": 30 },
+    "api/daily-summary.js": { "maxDuration": 30 }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",

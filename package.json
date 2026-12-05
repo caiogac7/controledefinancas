@@ -8,9 +8,7 @@
     "build": "node scripts/build.cjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.0.0",
-    "mercadopago": "^2.0.0",
-    "pluggy-sdk": "^0.93.0"
+    "@supabase/supabase-js": "^2.0.0"
   },
   "devDependencies": {
     "esbuild": "^0.25.12",

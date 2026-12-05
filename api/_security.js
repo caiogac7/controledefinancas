@@ -160,11 +160,6 @@ function verifyWebhookAuth(req, expectedSecret) {
         }
     }
 
-    const querySecret = String(req?.query?.secret || '').trim();
-    if (querySecret && timingSafeCompare(querySecret, secret)) {
-        return { ok: true, method: 'query_secret' };
-    }
-
     const sigHdr = String(
         req?.headers?.['x-pluggy-signature'] ||
         req?.headers?.['x-webhook-signature'] ||

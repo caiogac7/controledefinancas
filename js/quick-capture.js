@@ -163,7 +163,17 @@
             if (!token) throw new Error('Faça login para usar a captura com IA.');
 
             let geminiKey = '';
-            try { geminiKey = localStorage.getItem('finan_gemini_api_key') || ''; } catch (_) {}
+            try {
+                if (typeof window.fetchUserGeminiApiKey === 'function') {
+                    geminiKey = String(await window.fetchUserGeminiApiKey() || '').trim();
+                }
+                if (!geminiKey && sess?.session?.user?.id) {
+                    geminiKey = String(localStorage.getItem(`gemini_api_key_${sess.session.user.id}`) || '').trim();
+                }
+                if (!geminiKey) {
+                    geminiKey = String(localStorage.getItem('finan_gemini_api_key') || '').trim();
+                }
+            } catch (_) {}
 
             let mediaBase64 = '';
             let mimeType = '';

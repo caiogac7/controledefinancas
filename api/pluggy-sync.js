@@ -1301,18 +1301,10 @@ async function handler(req, res) {
 
         const pluggyClient = createPluggyRestClient(pluggyApiKey);
 
-        // 1. Busca Metadados Iniciais da Conexão (Item)
+        // 1. Busca Metadados Iniciais da Conexão (Item) e valida posse fail-closed
         currentStep = 'pluggy_fetch_item';
-        let itemData = await pluggyClient.fetchItem(String(itemId));
-        if (!itemData) {
-            itemData = {
-                id: String(itemId),
-                status: 'UPDATED',
-                connector: { name: 'Instituição Open Finance', primaryColor: '4f46e5' }
-            };
-        }
-
-        if (itemData.clientUserId && String(itemData.clientUserId) !== String(user.id)) {
+        const itemData = await pluggyClient.fetchItem(String(itemId));
+        if (!itemData || !itemData.clientUserId || String(itemData.clientUserId) !== String(user.id)) {
             return res.status(403).json({ ok: false, step: currentStep, error: 'Acesso negado a esta conexão bancária', erro: 'Acesso negado a esta conexão bancária' });
         }
 

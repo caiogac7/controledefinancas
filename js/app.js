@@ -2106,10 +2106,7 @@
                     balanceAudits: balanceAudits.slice(0, 30),
                     familySharingEnabled: Boolean(familySharingEnabled),
                     paidToBottomMode: Boolean(paidToBottomMode),
-                    geminiApiKey: (() => {
-                        const k = String((typeof getStoredAiKey === 'function' ? getStoredAiKey() : '') || profileData?.settings_json?.geminiApiKey || '').trim();
-                        return k;
-                    })(),
+                    // Chave Gemini migrada para tabela privada user_private_secrets (nunca exposta a membros da família)
                     showHelpTips: typeof showHelpTips === 'boolean' ? showHelpTips : true,
                     savedTxCount: Array.isArray(transactionsArray) ? transactionsArray.length : 0,
                     ...(existingTerms ? { termsAcceptance: existingTerms } : {})
@@ -8427,11 +8424,18 @@ function openBankModal() {
             try {
                 localStorage.removeItem('gemini_api_key');
                 localStorage.removeItem('google_ai_key');
-                const dbGeminiKey = String(remoteSettings.geminiApiKey || '').trim();
-                if (dbGeminiKey) {
-                    localStorage.setItem(`gemini_api_key_${profile.id}`, dbGeminiKey);
-                } else {
-                    localStorage.removeItem(`gemini_api_key_${profile.id}`);
+                const legacyDbKey = String(remoteSettings.geminiApiKey || '').trim();
+                if (legacyDbKey) {
+                    currentUser._privateGeminiKey = legacyDbKey;
+                    localStorage.setItem(`gemini_api_key_${profile.id}`, legacyDbKey);
+                    supabaseClient.from('user_private_secrets').upsert({
+                        user_id: profile.id,
+                        gemini_api_key: legacyDbKey,
+                        updated_at: getSaoPauloTimestamp()
+                    }, { onConflict: 'user_id' }).then(() => {
+                        delete remoteSettings.geminiApiKey;
+                        return supabaseClient.from('profiles').update({ settings_json: remoteSettings }).eq('id', profile.id);
+                    }).catch(() => {});
                 }
             } catch (_) {}
 

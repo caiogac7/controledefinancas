@@ -259,3 +259,90 @@ test('Rotas protegidas (/api/gemini, /api/pluggy-connect-token e /api/pluggy-web
         else process.env.PLUGGY_WEBHOOK_SECRET = prevSecret;
     }
 });
+
+test('excluir-conta aborta com 500 e NÃO apaga auth.users se algum DELETE relacional falhar', async () => {
+    const excluirConta = require('../api/excluir-conta.js');
+    const origFetch = global.fetch;
+    const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-role-for-test';
+    let authDeleted = false;
+
+    global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.includes('/auth/v1/user')) {
+            return { ok: true, json: async () => ({ id: '00000000-0000-0000-0000-000000000099' }) };
+        }
+        if (u.includes('/auth/v1/admin/users/')) {
+            authDeleted = true;
+            return { ok: true, text: async () => '' };
+        }
+        if (opts?.method === 'DELETE' && u.includes('/rest/v1/transactions')) {
+            return { ok: false, status: 500, text: async () => 'db error' };
+        }
+        return { ok: true, status: 204, json: async () => [], text: async () => '' };
+    };
+
+    try {
+        const res = createHttpMock();
+        await excluirConta({
+            method: 'POST',
+            headers: {
+                origin: 'https://controledefinancas.vercel.app',
+                authorization: 'Bearer user-jwt-valido'
+            }
+        }, res);
+        assert.equal(res.statusCode, 500);
+        assert.equal(authDeleted, false);
+    } finally {
+        global.fetch = origFetch;
+        if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+        else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+    }
+});
+
+test('pluggy-connect-token e pluggy-sync bloqueiam itemId sem dono ou de outro usuário (fail-closed 403)', async () => {
+    const pluggySync = require('../api/pluggy-sync.js');
+    const origFetch = global.fetch;
+    const prevId = process.env.PLUGGY_CLIENT_ID;
+    const prevSec = process.env.PLUGGY_CLIENT_SECRET;
+    process.env.PLUGGY_CLIENT_ID = 'pluggy_id_test';
+    process.env.PLUGGY_CLIENT_SECRET = 'pluggy_sec_test';
+
+    global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes('/auth/v1/user')) {
+            return { ok: true, json: async () => ({ id: 'user-owner-123', email: 'a@b.com' }) };
+        }
+        if (u.includes('api.pluggy.ai/auth')) {
+            return { ok: true, json: async () => ({ apiKey: 'pluggy_key_test' }) };
+        }
+        if (u.includes('api.pluggy.ai/items/')) {
+            return { ok: true, json: async () => ({ id: 'item-abcdef1234', clientUserId: null }) };
+        }
+        return { ok: false, status: 500, text: async () => 'unexpected' };
+    };
+
+    try {
+        const resTok = createHttpMock();
+        await connectTokenHandler({
+            method: 'POST',
+            headers: { origin: 'https://controledefinancas.vercel.app', authorization: 'Bearer jwt-valido' },
+            body: { itemId: 'item-abcdef1234' }
+        }, resTok);
+        assert.equal(resTok.statusCode, 403);
+
+        const resSync = createHttpMock();
+        await pluggySync({
+            method: 'POST',
+            headers: { origin: 'https://controledefinancas.vercel.app', authorization: 'Bearer jwt-valido' },
+            body: { itemId: 'item-abcdef1234' }
+        }, resSync);
+        assert.equal(resSync.statusCode, 403);
+    } finally {
+        global.fetch = origFetch;
+        if (prevId === undefined) delete process.env.PLUGGY_CLIENT_ID;
+        else process.env.PLUGGY_CLIENT_ID = prevId;
+        if (prevSec === undefined) delete process.env.PLUGGY_CLIENT_SECRET;
+        else process.env.PLUGGY_CLIENT_SECRET = prevSec;
+    }
+});
