@@ -302,9 +302,12 @@ html.light .pluggy-bank-card .w-full.bg-slate-800 {
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     border-radius: 0.875rem;
     min-height: 44px;
-    display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+
+.pluggy-btn-action:not(.hidden) {
+    display: inline-flex;
 }
 
 .pluggy-btn-action:hover {

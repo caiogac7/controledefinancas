@@ -11513,9 +11513,11 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             let futureDebtSum = 0;
             let finishingThisMonthCount = 0;
             let finishingThisMonthSum = 0;
+            const metricsByTxId = new Map();
 
             installments.forEach(t => {
                 const metrics = computeInstallmentSeriesMetrics(t, currentMonth.key);
+                metricsByTxId.set(Number(t.id), metrics);
                 futureDebtSum += metrics.remaining;
                 if (metrics.cur === metrics.tot) {
                     finishingThisMonthCount++;
@@ -11556,7 +11558,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 `;
             } else {
                 instContainer.innerHTML = installments.map(t => {
-                    const metrics = computeInstallmentSeriesMetrics(t, currentMonth.key);
+                    const metrics = metricsByTxId.get(Number(t.id)) || computeInstallmentSeriesMetrics(t, currentMonth.key);
                     const { cur, tot, pct, currentAmount, nextMonthAmount, remaining, totalContract } = metrics;
                     const endMonthKey = addMonthsToKey(currentMonth.key, Math.max(0, tot - cur));
                     const endMonthObj = MONTHS.find(m => m.key === endMonthKey);
@@ -11602,10 +11604,17 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 }).join('');
             }
 
-            projContainer.innerHTML = MONTHS.map(m => {
-                const homeTxs = typeof getHomeVisibleTransactions === 'function'
+            const startProjIdx = Math.max(0, currentMonthIndex - 1);
+            const endProjIdx = Math.min(MONTHS.length, currentMonthIndex + 13);
+            const projMonths = MONTHS.slice(startProjIdx, endProjIdx);
+
+            projContainer.innerHTML = projMonths.map((m, idxInSlice) => {
+                const mIdx = startProjIdx + idxInSlice;
+                const homeTxs = (Math.abs(mIdx - currentMonthIndex) <= 2 && typeof getHomeVisibleTransactions === 'function')
                     ? getHomeVisibleTransactions(m.key)
-                    : (Array.isArray(transactions) ? transactions.filter(t => normalizeMonthKey(t.month, '2026-11') === m.key) : []);
+                    : (typeof getIndexedMonthTransactions === 'function'
+                        ? getIndexedMonthTransactions(m.key)
+                        : (Array.isArray(transactions) ? transactions.filter(t => normalizeMonthKey(t.month, '2026-11') === m.key) : []));
 
                 const inc = Number(homeTxs.filter(t => t.type === 'income').reduce((a, b) => a + Number(b.amount || 0), 0).toFixed(2));
                 const exp = Number(homeTxs.filter(t => t.type === 'expense').reduce((a, b) => {
