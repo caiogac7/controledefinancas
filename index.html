@@ -374,8 +374,17 @@
                         <div id="family-view-buttons" class="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl"></div>
                     </div>
 
+                    <!-- BOTÃO DISCRETO PARA PERSONALIZAR A HOME -->
+                    <div id="dashboard-customize-bar" class="flex items-center justify-end">
+                        <button type="button" onclick="window.FinanDashboardLayout?.openModal()"
+                            class="min-h-[34px] px-3 py-1 rounded-xl bg-slate-200/80 dark:bg-slate-900/80 hover:bg-slate-300 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/80 dark:border-white/10 text-[11px] font-bold inline-flex items-center gap-1.5 transition">
+                            <span>⚙️</span>
+                            <span>Personalizar Home</span>
+                        </button>
+                    </div>
+
                     <!-- CARDS PRINCIPAIS DO CONTROLE FINANCEIRO -->
-                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 perspective-container">
+                    <div id="dashboard-kpis-section" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 perspective-container">
                         <div class="pluggy-card p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between min-w-0">
                             <!-- Bloco 1: Saldo Atual (Data de Hoje) -->
                             <div>
@@ -592,7 +601,7 @@
                     </div>
 
                     <!-- BASE (MAIOR SEÇÃO DA HOME): LANÇAMENTOS MANUAIS & PENDENTES -->
-                    <div class="border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
+                    <div id="dashboard-transactions-section" class="border-t border-slate-200/70 dark:border-white/10 pt-5 space-y-4">
                         <div class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <div class="flex items-center gap-2">

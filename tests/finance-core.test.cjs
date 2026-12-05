@@ -572,3 +572,23 @@ test('FinanNextMonthPreview.computeNextMonthPreview calcula comprometimento e al
     assert.equal(prevWarn.alertLevel, 'warning');
     assert.equal(prevWarn.commitmentPct, 85);
 });
+
+test('FinanDashboardLayout normaliza, preserva blocos novos e reordena com moveLayoutItem', () => {
+    const DashLayout = require('../js/dashboard-layout.js');
+    const normalized = DashLayout.normalizeDashboardLayout([
+        { id: 'dashboard-transactions-section', visible: false, order: 1 },
+        { id: 'id-invalido-ignorado', visible: true, order: 2 }
+    ]);
+
+    assert.equal(normalized.length, DashLayout.DEFAULT_LAYOUT.length);
+    assert.equal(normalized[0].id, 'dashboard-transactions-section');
+    assert.equal(normalized[0].visible, false);
+    assert.equal(normalized[0].order, 1);
+
+    const movedDown = DashLayout.moveLayoutItem(normalized, 'dashboard-transactions-section', 1);
+    assert.equal(movedDown[1].id, 'dashboard-transactions-section');
+    assert.equal(movedDown[1].order, 2);
+
+    const movedUp = DashLayout.moveLayoutItem(movedDown, 'dashboard-transactions-section', -1);
+    assert.equal(movedUp[0].id, 'dashboard-transactions-section');
+});

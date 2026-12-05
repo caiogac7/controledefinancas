@@ -123,6 +123,11 @@
             nextMonthScript.defer = true;
             nextMonthScript.src = `js/next-month-preview.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(nextMonthScript);
+
+            const dashLayoutScript = document.createElement('script');
+            dashLayoutScript.defer = true;
+            dashLayoutScript.src = `js/dashboard-layout.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(dashLayoutScript);
         };
         document.body.appendChild(script);
     }
