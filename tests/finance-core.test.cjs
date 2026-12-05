@@ -489,3 +489,43 @@ test('computeFixedExpensesSummary retorna zeros limpos para lista vazia ou sem g
     assert.equal(s.paidPct, 0);
     assert.deepEqual(s.byCategory, []);
 });
+
+test('computeCategoryBudgetProgress calcula corretamente ok, warning, exceeded, unset e totais', () => {
+    const cats = [
+        { name: 'Moradia', emoji: '🏠', monthly_budget: 2000 },
+        { name: 'Alimentação', emoji: '🍔', monthly_budget: 1000 },
+        { name: 'Lazer', emoji: '🎬', monthly_budget: 300 },
+        { name: 'Transporte', emoji: '🚗', monthly_budget: 0 }
+    ];
+    const txs = [
+        { id: 51, type: 'expense', cat: 'Moradia', amount: 1200 },      // 60% -> ok
+        { id: 52, type: 'expense', cat: 'Alimentação', amount: 850 },   // 85% -> warning
+        { id: 53, type: 'expense', cat: 'Lazer', amount: 420 },         // 140% -> exceeded
+        { id: 54, type: 'expense', cat: 'Transporte', amount: 150 },    // 0 budget -> unset
+        { id: 55, type: 'income', cat: 'Moradia', amount: 3000 }        // receita ignorada
+    ];
+    const res = FinanCore.computeCategoryBudgetProgress(cats, txs);
+    assert.equal(res.totalBudget, 3300);
+    assert.equal(res.totalSpent, 2620);
+    assert.equal(res.totalRemaining, 680);
+
+    const byName = new Map(res.items.map(i => [i.name, i]));
+    assert.equal(byName.get('Moradia').status, 'ok');
+    assert.equal(byName.get('Moradia').pct, 60);
+    assert.equal(byName.get('Alimentação').status, 'warning');
+    assert.equal(byName.get('Alimentação').pct, 85);
+    assert.equal(byName.get('Lazer').status, 'exceeded');
+    assert.equal(byName.get('Lazer').remaining, -120);
+    assert.equal(byName.get('Transporte').status, 'unset');
+});
+
+test('computeCategoryBudgetProgress cria entrada automática para categoria não listada presente nos gastos', () => {
+    const res = FinanCore.computeCategoryBudgetProgress(['Outros'], [
+        { id: 60, type: 'expense', cat: 'Educação', amount: 450, paid: false },
+        { id: 61, type: 'expense', cat: 'Cartão de Crédito', isConsolidatedBill: true, total_amount: 800, amount: 800 }
+    ]);
+    assert.equal(res.totalBudget, 0);
+    assert.equal(res.totalSpent, 1250);
+    assert.equal(res.items.find(i => i.name === 'Educação').spent, 450);
+    assert.equal(res.items.find(i => i.name === 'Cartão de Crédito').spent, 800);
+});

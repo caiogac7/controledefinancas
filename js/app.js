@@ -317,6 +317,7 @@
         let savedCards = [];
         let categories = [...DEFAULT_CATEGORIES]; // Tabela public.categories
         let customEmojis = {};
+        let categoryBudgets = {}; // Teto mensal (monthly_budget) por categoria
         let currentMonthIndex = DEFAULT_MONTHS.findIndex(m => m.key === '2026-11') !== -1 ? DEFAULT_MONTHS.findIndex(m => m.key === '2026-11') : 6; // Inicia em Nov 2026 por padrão
         let pickerCurrentYear = 2026; // Ano selecionado no Calendário Rápido
         let currentFilterType = 'all';
@@ -2193,7 +2194,8 @@
                             user_id: userId,
                             name: String(c),
                             emoji: String(getCategoryEmoji(c) || '🏷️'),
-                            is_default: DEFAULT_CATEGORIES.includes(c)
+                            is_default: DEFAULT_CATEGORIES.includes(c),
+                            monthly_budget: Number(Number(categoryBudgets[String(c)] || 0).toFixed(2))
                         }));
                         await supabaseClient.from('categories').upsert(sanitizePayloadForDb(catRows), { onConflict: 'user_id,name' });
                     }
@@ -8474,12 +8476,19 @@ function openBankModal() {
             }
 
             // 2. Carrega Categorias priorizando a tabela relacional public.categories
+            categoryBudgets = {};
+            if (remoteSettings.categoryBudgets && typeof remoteSettings.categoryBudgets === 'object') {
+                categoryBudgets = Object.assign({}, remoteSettings.categoryBudgets);
+            }
             if (remoteSettings.customEmojis && typeof remoteSettings.customEmojis === 'object') {
                 customEmojis = remoteSettings.customEmojis;
             }
             if (Array.isArray(profile._relCategories) && profile._relCategories.length > 0) {
                 categories = profile._relCategories.map(c => {
                     if (c.emoji) customEmojis[c.name] = c.emoji;
+                    if (c.monthly_budget != null && Number(c.monthly_budget) > 0) {
+                        categoryBudgets[c.name] = Number(c.monthly_budget);
+                    }
                     return c.name;
                 });
             } else if (Array.isArray(remoteSettings.categories) && remoteSettings.categories.length > 0) {
@@ -9158,6 +9167,7 @@ function openBankModal() {
             dashboard: 'Visão Geral do Planejamento',
             payables: 'Contas a Pagar',
             fixed: 'Gastos Fixos Recorrentes',
+            planning: 'Planejamento por Categoria',
             banks: 'Bancos, Cofrinhos & Cartões',
             installments: 'Compras Parceladas',
             advisor: 'Consultor Financeiro IA',
@@ -9194,7 +9204,7 @@ function openBankModal() {
         }
 
         function switchView(viewName, options = {}) {
-            const views = ['dashboard', 'payables', 'fixed', 'banks', 'installments', 'advisor', 'reports', 'settings'];
+            const views = ['dashboard', 'payables', 'fixed', 'planning', 'banks', 'installments', 'advisor', 'reports', 'settings'];
             _activeViewName = views.includes(viewName) ? viewName : 'dashboard';
             closeMobileNavDrawer();
             syncAdminNavShortcuts();
@@ -9232,7 +9242,7 @@ function openBankModal() {
 
             const mobMenuBtn = document.getElementById('nav-mob-menu');
             if (mobMenuBtn) {
-                const isDrawerRouteActive = ['fixed', 'installments', 'advisor', 'reports', 'settings'].includes(_activeViewName);
+                const isDrawerRouteActive = ['fixed', 'planning', 'installments', 'advisor', 'reports', 'settings'].includes(_activeViewName);
                 mobMenuBtn.className = isDrawerRouteActive
                     ? 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-[#FF2E4D] font-bold'
                     : 'flex-1 min-w-0 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 text-slate-400 font-semibold';
@@ -10104,6 +10114,122 @@ function openBankModal() {
             if (window.lucide) lucide.createIcons();
         }
 
+        async function saveCategoryMonthlyBudget(catName, inputId) {
+            const inputEl = document.getElementById(inputId);
+            if (!inputEl || !catName) return;
+            const rawVal = String(inputEl.value || '').trim().replace(',', '.');
+            const numericVal = rawVal === '' ? 0 : Number(rawVal);
+            if (!Number.isFinite(numericVal) || numericVal < 0) {
+                showActionToast('Digite um orçamento mensal válido (zero ou positivo).', 'error');
+                return;
+            }
+            const cleanBudget = Number(numericVal.toFixed(2));
+            categoryBudgets[String(catName)] = cleanBudget;
+            if (!categories.includes(catName)) {
+                categories.push(catName);
+            }
+
+            try {
+                if (currentUser?.id && typeof supabaseClient !== 'undefined') {
+                    const row = sanitizePayloadForDb({
+                        user_id: currentUser.id,
+                        name: String(catName),
+                        emoji: String(getCategoryEmoji(catName) || '🏷️'),
+                        is_default: DEFAULT_CATEGORIES.includes(catName),
+                        monthly_budget: cleanBudget
+                    });
+                    const { error } = await supabaseClient.from('categories').upsert(row, { onConflict: 'user_id,name' });
+                    if (error) throw error;
+                }
+                if (typeof saveData === 'function') await saveData();
+                showActionToast(`Meta de ${catName} salva (${formatBRL(cleanBudget)})!`, 'success');
+                renderPlanningView();
+            } catch (err) {
+                console.error('Erro ao salvar orçamento da categoria:', err);
+                showActionToast('Erro ao salvar meta no banco: ' + (err?.message || err), 'error');
+            }
+        }
+
+        function renderPlanningView() {
+            const budgetEl = document.getElementById('planning-kpi-budget');
+            const spentEl = document.getElementById('planning-kpi-spent');
+            const remEl = document.getElementById('planning-kpi-remaining');
+            const listEl = document.getElementById('planning-categories-list');
+            if (!listEl) return;
+
+            const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
+            const operationalMonthTxs = getHomeVisibleTransactions(currentMonth.key);
+            const catObjects = (Array.isArray(categories) ? categories : []).map(c => ({
+                name: String(c),
+                emoji: getCategoryEmoji(c) || '🏷️',
+                monthly_budget: Number(categoryBudgets[String(c)] || 0)
+            }));
+
+            const report = window.FinanCore.computeCategoryBudgetProgress(catObjects, operationalMonthTxs);
+            if (budgetEl) budgetEl.textContent = formatBRL(report.totalBudget);
+            if (spentEl) spentEl.textContent = formatBRL(report.totalSpent);
+            if (remEl) {
+                remEl.textContent = formatBRL(report.totalRemaining);
+                remEl.className = `text-sm sm:text-base font-black tabular-nums whitespace-nowrap ${report.totalRemaining >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            }
+
+            if (report.items.length === 0) {
+                listEl.innerHTML = `<div class="pluggy-card p-6 rounded-2xl border border-white/5 text-center text-xs text-slate-400">Nenhuma categoria encontrada.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = report.items.map((item, idx) => {
+                const inputId = `planning-budget-input-${idx}`;
+                const barWidth = item.budget > 0 ? Math.min(100, item.pct) : 0;
+                let barColor = 'from-emerald-500 to-emerald-400';
+                let statusBadge = '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-bold">Sem teto</span>';
+                if (item.status === 'exceeded') {
+                    barColor = 'from-[#D31D38] to-[#FF2E4D]';
+                    statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-extrabold">${item.pct}% • Estourou</span>`;
+                } else if (item.status === 'warning') {
+                    barColor = 'from-amber-500 to-amber-400';
+                    statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-extrabold">${item.pct}% • Atenção</span>`;
+                } else if (item.status === 'ok') {
+                    statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold">${item.pct}%</span>`;
+                }
+
+                return `
+                    <div class="pluggy-card p-3.5 rounded-2xl border border-white/5 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-base flex-shrink-0">${escapeHtml(item.emoji || getCategoryEmoji(item.name) || '🏷️')}</span>
+                                <strong class="text-xs sm:text-sm font-extrabold text-white truncate">${escapeHtml(item.name)}</strong>
+                                ${statusBadge}
+                            </div>
+                            <div class="text-xs tabular-nums text-slate-300">
+                                Gasto: <strong class="text-white">${formatBRL(item.spent)}</strong>
+                                ${item.budget > 0 ? ` <span class="text-slate-400">/ ${formatBRL(item.budget)}</span>` : ''}
+                            </div>
+                        </div>
+
+                        <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                            <div class="h-full rounded-full bg-gradient-to-r ${barColor} transition-all duration-300" style="width: ${barWidth}%"></div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <span class="text-[11px] font-semibold ${item.budget > 0 && item.remaining < 0 ? 'text-rose-400' : 'text-slate-400'}">
+                                ${item.budget > 0 ? (item.remaining >= 0 ? `Disponível na meta: ${formatBRL(item.remaining)}` : `Excedeu em ${formatBRL(Math.abs(item.remaining))}`) : 'Defina um teto mensal para acompanhar'}
+                            </span>
+                            <div class="flex items-center gap-1.5">
+                                <input id="${inputId}" type="number" step="0.01" min="0" value="${item.budget > 0 ? item.budget.toFixed(2) : ''}" placeholder="Meta (R$)"
+                                    class="w-28 min-h-[36px] px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-700 text-xs font-extrabold text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <button type="button" onclick="saveCategoryMonthlyBudget('${escapeJsAttr(item.name)}', '${inputId}')"
+                                    class="min-h-[36px] px-3 py-1 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-extrabold transition">
+                                    Salvar
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            if (window.lucide) lucide.createIcons();
+        }
+
         function renderSingleView(viewName) {
             const currentMonth = MONTHS[currentMonthIndex] || MONTHS[0];
             if (viewName === 'dashboard') {
@@ -10116,6 +10242,10 @@ function openBankModal() {
             }
             if (viewName === 'fixed') {
                 renderFixedExpensesView();
+                return;
+            }
+            if (viewName === 'planning') {
+                renderPlanningView();
                 return;
             }
             if (viewName === 'banks') {
@@ -10169,7 +10299,7 @@ function openBankModal() {
 
             const activeView = _activeViewName || 'dashboard';
             if (options.renderAllViews) {
-                ['dashboard', 'payables', 'fixed', 'banks', 'installments', 'advisor', 'reports', 'settings'].forEach(v => {
+                ['dashboard', 'payables', 'fixed', 'planning', 'banks', 'installments', 'advisor', 'reports', 'settings'].forEach(v => {
                     renderSingleView(v);
                     _dirtyViews[v] = false;
                 });
@@ -10177,7 +10307,7 @@ function openBankModal() {
                 return;
             }
 
-            ['dashboard', 'payables', 'fixed', 'banks', 'installments', 'reports', 'settings'].forEach(v => {
+            ['dashboard', 'payables', 'fixed', 'planning', 'banks', 'installments', 'reports', 'settings'].forEach(v => {
                 _dirtyViews[v] = v !== activeView;
             });
 

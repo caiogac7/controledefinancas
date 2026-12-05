@@ -694,6 +694,79 @@
         };
     }
 
+    /**
+     * Compara o gasto realizado por categoria contra a meta mensal (monthly_budget).
+     */
+    function computeCategoryBudgetProgress(categories = [], operationalMonthTxs = []) {
+        const cats = Array.isArray(categories) ? categories : [];
+        const list = Array.isArray(operationalMonthTxs) ? operationalMonthTxs : [];
+        const map = new Map();
+
+        cats.forEach(c => {
+            if (!c) return;
+            const rawName = typeof c === 'string' ? c : (c.name || '');
+            const name = normalizeCategoryLabel(rawName);
+            if (!name) return;
+            const emoji = typeof c === 'object' && c.emoji ? String(c.emoji) : '';
+            const budget = typeof c === 'object' ? round2(Math.max(0, Number(c.monthly_budget ?? c.budget ?? 0))) : 0;
+            map.set(name, { name, emoji, budget, spent: 0 });
+        });
+
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (!t || t.type === 'income') continue;
+            const catName = normalizeCategoryLabel(t.cat || t.category || 'Outros');
+            const amt = t.isConsolidatedBill
+                ? Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0)
+                : Number(t.amount || 0);
+            if (!map.has(catName)) {
+                map.set(catName, { name: catName, emoji: '', budget: 0, spent: 0 });
+            }
+            const entry = map.get(catName);
+            entry.spent = round2(entry.spent + Math.max(0, amt));
+        }
+
+        let totalBudget = 0;
+        let totalSpent = 0;
+        const items = Array.from(map.values()).map(entry => {
+            const budget = round2(entry.budget);
+            const spent = round2(entry.spent);
+            const remaining = round2(budget - spent);
+            const pct = budget > 0 ? Math.round((spent / budget) * 100) : 0;
+            const status = budget <= 0
+                ? 'unset'
+                : (spent > budget ? 'exceeded' : (pct >= 80 ? 'warning' : 'ok'));
+            totalBudget += budget;
+            totalSpent += spent;
+            return {
+                name: entry.name,
+                emoji: entry.emoji,
+                budget,
+                spent,
+                remaining,
+                pct,
+                status
+            };
+        });
+
+        items.sort((a, b) => {
+            const aHas = a.budget > 0 ? 1 : 0;
+            const bHas = b.budget > 0 ? 1 : 0;
+            if (bHas !== aHas) return bHas - aHas;
+            if (b.spent !== a.spent) return b.spent - a.spent;
+            return b.budget - a.budget;
+        });
+
+        const totalBudgetRounded = round2(totalBudget);
+        const totalSpentRounded = round2(totalSpent);
+        return {
+            totalBudget: totalBudgetRounded,
+            totalSpent: totalSpentRounded,
+            totalRemaining: round2(totalBudgetRounded - totalSpentRounded),
+            items
+        };
+    }
+
     return {
         round2,
         normalizeCategoryLabel,
@@ -708,6 +781,7 @@
         serializeReconciledFitids,
         computeMultiStatementReconciliation,
         computePayablesWindows,
-        computeFixedExpensesSummary
+        computeFixedExpensesSummary,
+        computeCategoryBudgetProgress
     };
 }));

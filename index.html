@@ -33,13 +33,13 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v43" defer></script>
+    <script src="js/icons.js?v=20261205_v44" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v43">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v44">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -234,6 +234,10 @@
 
                 <div class="space-y-1">
                     <span class="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Inteligência &amp; Análise</span>
+                    <button onclick="switchView('planning')" id="nav-desk-planning" class="w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-left whitespace-nowrap text-slate-300 hover:bg-slate-800/70 hover:text-white transition-all">
+                        <i data-lucide="target" class="w-4 h-4 flex-shrink-0 text-emerald-400"></i>
+                        <span class="truncate">Planejamento</span>
+                    </button>
                     <button onclick="switchView('advisor')" id="nav-desk-advisor" class="w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-left whitespace-nowrap text-slate-300 hover:bg-slate-800/70 hover:text-white transition-all">
                         <i data-lucide="sparkles" class="w-4 h-4 flex-shrink-0 text-amber-400"></i>
                         <span class="truncate">Consultor IA</span>
@@ -688,6 +692,42 @@
 
                     <div id="fixed-expenses-list" class="space-y-2.5"></div>
                     <div class="tab-feedback-slot" data-feedback-tab="Gastos Fixos"></div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- ABA DEDICADA: PLANEJAMENTO & ORÇAMENTO POR CATEGORIA      -->
+                <!-- ========================================================= -->
+                <section id="view-planning" class="hidden space-y-4">
+                    <div class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-emerald-400 block">Metas Mensais</span>
+                                <h2 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight">Planejamento por Categoria</h2>
+                                <p class="text-[11px] text-slate-400">Defina um teto mensal por categoria e acompanhe quanto já foi consumido.</p>
+                            </div>
+                            <button type="button" onclick="promptNewCategory()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-white/10 text-xs font-extrabold flex items-center gap-1.5 transition">
+                                <i data-lucide="tag" class="w-4 h-4 text-rose-400"></i> + Nova Categoria
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2 sm:gap-3">
+                            <div class="p-3 rounded-2xl bg-slate-900/70 border border-white/5">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Planejado</span>
+                                <strong id="planning-kpi-budget" class="text-sm sm:text-base font-black text-white tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                            </div>
+                            <div class="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/20">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-rose-400 block">Realizado</span>
+                                <strong id="planning-kpi-spent" class="text-sm sm:text-base font-black text-rose-400 tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                            </div>
+                            <div class="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">Saldo Meta</span>
+                                <strong id="planning-kpi-remaining" class="text-sm sm:text-base font-black text-emerald-400 tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="planning-categories-list" class="space-y-2.5"></div>
+                    <div class="tab-feedback-slot" data-feedback-tab="Planejamento"></div>
                 </section>
 
                 <!-- ========================================================= -->
@@ -1882,6 +1922,9 @@
 
                     <div class="space-y-1">
                         <span class="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Inteligência &amp; Análise</span>
+                        <button type="button" onclick="switchView('planning')" id="nav-drawer-planning" class="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-left">
+                            <i data-lucide="target" class="w-4 h-4 flex-shrink-0 text-emerald-400"></i><span>Planejamento</span>
+                        </button>
                         <button type="button" onclick="switchView('advisor')" id="nav-drawer-advisor" class="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-left">
                             <i data-lucide="sparkles" class="w-4 h-4 flex-shrink-0 text-amber-400"></i><span>Consultor IA</span>
                         </button>
@@ -3618,8 +3661,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v43"></script>
-    <script src="js/bootstrap.js?v=20261205_v43"></script>
+    <script src="js/finance-core.js?v=20261205_v44"></script>
+    <script src="js/bootstrap.js?v=20261205_v44"></script>
 
 </body>
 </html>
