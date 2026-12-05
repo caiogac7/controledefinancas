@@ -118,6 +118,11 @@
             qcScript.defer = true;
             qcScript.src = `js/quick-capture.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(qcScript);
+
+            const nextMonthScript = document.createElement('script');
+            nextMonthScript.defer = true;
+            nextMonthScript.src = `js/next-month-preview.js?v=${APP_CACHE_VERSION}`;
+            document.body.appendChild(nextMonthScript);
         };
         document.body.appendChild(script);
     }

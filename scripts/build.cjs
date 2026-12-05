@@ -80,6 +80,7 @@ function runBuild() {
         'js/reports-export.js',
         'js/balance-projection.js',
         'js/quick-capture.js',
+        'js/next-month-preview.js',
         'js/bootstrap.js',
         'js/finance-core.js',
         'js/icons.js'

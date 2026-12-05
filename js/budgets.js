@@ -40,6 +40,23 @@
         return clean || 'Outros';
     }
 
+    function parseMoneyInputSafe(raw) {
+        if (typeof raw === 'number') return Number.isFinite(raw) ? round2(Math.max(0, raw)) : 0;
+        let s = String(raw == null ? '' : raw).trim().replace(/[R$\s]/g, '');
+        if (!s) return 0;
+        if (s.includes(',') && s.includes('.')) {
+            if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+                s = s.replace(/\./g, '').replace(',', '.');
+            } else {
+                s = s.replace(/,/g, '');
+            }
+        } else if (s.includes(',')) {
+            s = s.replace(',', '.');
+        }
+        const n = Number(s);
+        return Number.isFinite(n) ? round2(Math.max(0, n)) : 0;
+    }
+
     function evaluateBudgetRow(budgetRow, spentAmount) {
         const categoryName = normalizeCat(budgetRow?.category_name || budgetRow?.categoryName || budgetRow?.name);
         const monthlyLimit = round2(Math.max(0, Number(budgetRow?.monthly_limit ?? budgetRow?.monthlyLimit ?? 0)));
@@ -109,11 +126,27 @@
     let _cachedBudgets = [];
     let _loadedForUserId = null;
     let _loadingPromise = null;
+    let _authListenerAttached = false;
+
+    function ensureAuthListener(client) {
+        if (_authListenerAttached || !client?.auth?.onAuthStateChange) return;
+        _authListenerAttached = true;
+        try {
+            client.auth.onAuthStateChange((event) => {
+                if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') {
+                    _loadedForUserId = null;
+                    if (event === 'SIGNED_OUT') _cachedBudgets = [];
+                    renderDashboardBudgetsWidget();
+                }
+            });
+        } catch (_) {}
+    }
 
     async function fetchUserCategoryBudgets(force = false) {
         if (typeof window === 'undefined') return [];
         const client = window.__supabaseClient || window.supabaseClient;
         if (!client) return _cachedBudgets;
+        ensureAuthListener(client);
 
         const { data: sessData } = await client.auth.getSession().catch(() => ({ data: null }));
         const uid = sessData?.session?.user?.id || null;
@@ -150,10 +183,10 @@
         if (typeof window === 'undefined') return null;
         const client = window.__supabaseClient || window.supabaseClient;
         const cleanCat = normalizeCat(categoryName);
-        const cleanLimit = round2(Math.max(0, Number(monthlyLimit || 0)));
+        const cleanLimit = parseMoneyInputSafe(monthlyLimit);
         const cleanThreshold = Math.max(1, Math.min(100, Number(thresholdPct || 80) || 80));
 
-        if (!client) return null;
+        if (!client) throw new Error('Conexão com o banco ainda não inicializada.');
         const { data: sessData } = await client.auth.getSession().catch(() => ({ data: null }));
         const uid = sessData?.session?.user?.id;
         if (!uid) throw new Error('Faça login para salvar limites por categoria.');
@@ -279,15 +312,15 @@
 
         const rowsHtml = allCats.map((catName, idx) => {
             const existing = byCat.get(catName);
-            const val = existing && Number(existing.monthly_limit) > 0 ? Number(existing.monthly_limit).toFixed(2) : '';
+            const val = existing && Number(existing.monthly_limit) > 0 ? Number(existing.monthly_limit).toFixed(2).replace('.', ',') : '';
             const thr = existing ? Number(existing.alert_threshold_pct || 80) : 80;
             return `
                 <div class="p-3 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <strong class="text-xs sm:text-sm text-white truncate">${escapeSafe(catName)}</strong>
                     <div class="flex items-center gap-2 flex-wrap">
-                        <input id="cb-limit-${idx}" type="number" step="0.01" min="0" value="${val}" placeholder="Limite (R$)"
-                            class="w-28 min-h-[38px] px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-extrabold text-white">
-                        <input id="cb-thr-${idx}" type="number" min="1" max="100" value="${thr}" title="% de alerta"
+                        <input id="cb-limit-${idx}" type="text" inputmode="decimal" value="${val}" data-initial-val="${val}" placeholder="Limite (R$)"
+                            class="cb-limit-input w-28 min-h-[38px] px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-extrabold text-white">
+                        <input id="cb-thr-${idx}" type="number" min="1" max="100" value="${thr}" data-initial-thr="${thr}" title="% de alerta"
                             class="w-16 min-h-[38px] px-2 py-1 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-amber-300 text-center">
                         <button type="button" data-budget-cat="${escapeSafe(catName)}" data-budget-idx="${idx}"
                             class="btn-save-category-budget min-h-[38px] px-3 py-1 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-extrabold transition">
@@ -308,7 +341,8 @@
                     <button type="button" onclick="window.FinanBudgets.closeModal()" class="min-w-[40px] min-h-[40px] rounded-full bg-slate-800 text-slate-300 font-bold">✕</button>
                 </div>
                 <div class="overflow-y-auto flex-1 py-4 space-y-2.5 pr-1">${rowsHtml}</div>
-                <div class="pt-3 border-t border-slate-800 flex justify-end">
+                <div class="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
+                    <button type="button" id="btn-save-all-category-budgets" class="min-h-[42px] px-4 py-2 rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-xs font-extrabold text-white transition">Salvar Todos</button>
                     <button type="button" onclick="window.FinanBudgets.closeModal()" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-200">Fechar</button>
                 </div>
             </div>
@@ -318,12 +352,16 @@
             btn.addEventListener('click', async () => {
                 const cat = btn.getAttribute('data-budget-cat');
                 const idx = btn.getAttribute('data-budget-idx');
-                const limitVal = document.getElementById(`cb-limit-${idx}`)?.value || 0;
-                const thrVal = document.getElementById(`cb-thr-${idx}`)?.value || 80;
+                const limitInput = document.getElementById(`cb-limit-${idx}`);
+                const thrInput = document.getElementById(`cb-thr-${idx}`);
+                const limitVal = limitInput?.value || 0;
+                const thrVal = thrInput?.value || 80;
                 btn.disabled = true;
                 btn.textContent = '...';
                 try {
                     await saveCategoryBudgetLimit(cat, limitVal, thrVal);
+                    if (limitInput) limitInput.setAttribute('data-initial-val', limitInput.value);
+                    if (thrInput) thrInput.setAttribute('data-initial-thr', String(thrVal));
                     if (typeof window.showActionToast === 'function') {
                         window.showActionToast(`Limite de ${cat} salvo!`, 'success');
                     }
@@ -339,6 +377,51 @@
                 }
             });
         });
+
+        const saveAllBtn = document.getElementById('btn-save-all-category-budgets');
+        if (saveAllBtn) {
+            saveAllBtn.addEventListener('click', async () => {
+                const btns = Array.from(modal.querySelectorAll('.btn-save-category-budget'));
+                const toSave = [];
+                for (const b of btns) {
+                    const cat = b.getAttribute('data-budget-cat');
+                    const idx = b.getAttribute('data-budget-idx');
+                    const limitInput = document.getElementById(`cb-limit-${idx}`);
+                    const thrInput = document.getElementById(`cb-thr-${idx}`);
+                    const curVal = limitInput?.value ?? '';
+                    const initVal = limitInput?.getAttribute('data-initial-val') ?? '';
+                    const curThr = String(thrInput?.value ?? '80');
+                    const initThr = String(thrInput?.getAttribute('data-initial-thr') ?? '80');
+                    if (curVal !== initVal || curThr !== initThr || parseMoneyInputSafe(curVal) > 0) {
+                        toSave.push({ b, cat, limitInput, thrInput, curVal, curThr });
+                    }
+                }
+                saveAllBtn.disabled = true;
+                saveAllBtn.textContent = 'Salvando...';
+                let savedCount = 0;
+                try {
+                    for (const item of toSave) {
+                        await saveCategoryBudgetLimit(item.cat, item.curVal, item.curThr);
+                        if (item.limitInput) item.limitInput.setAttribute('data-initial-val', item.curVal);
+                        if (item.thrInput) item.thrInput.setAttribute('data-initial-thr', item.curThr);
+                        item.b.textContent = '✓ Salvo';
+                        savedCount += 1;
+                    }
+                    await renderDashboardBudgetsWidget();
+                    if (typeof window.showActionToast === 'function') {
+                        window.showActionToast(savedCount > 0 ? `${savedCount} limite(s) salvo(s) no banco!` : 'Nenhuma alteração pendente.', 'success');
+                    }
+                    closeBudgetsConfigModal();
+                } catch (err) {
+                    if (typeof window.showActionToast === 'function') {
+                        window.showActionToast(err?.message || 'Erro ao salvar limites', 'error');
+                    }
+                } finally {
+                    saveAllBtn.disabled = false;
+                    saveAllBtn.textContent = 'Salvar Todos';
+                }
+            });
+        }
 
         modal.classList.remove('hidden');
         modal.classList.add('flex');

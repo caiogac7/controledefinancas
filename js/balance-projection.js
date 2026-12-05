@@ -68,7 +68,10 @@
             ? window.getSaoPauloDateYYYYMMDD()
             : '2026-12-05';
 
-        const proj = window.FinanCore.projectDailyBalance(txSource, effBanks, monthKey, { referenceDate: todaySp });
+        const proj = window.FinanCore.projectDailyBalance(txSource, effBanks, monthKey, {
+            referenceDate: todaySp,
+            anchorCurrentBalance: Number.isFinite(window.__lastCurrentRealBalance) ? window.__lastCurrentRealBalance : undefined
+        });
 
         const badgeEl = document.getElementById('projection-status-badge');
         const endEl = document.getElementById('projection-ending-balance');

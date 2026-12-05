@@ -94,20 +94,38 @@
         const elBal = document.getElementById('cf-sum-balance');
         const barInc = document.getElementById('cf-bar-income');
         const barExp = document.getElementById('cf-bar-expense');
+        const pctIncEl = document.getElementById('cf-pct-income');
+        const pctExpEl = document.getElementById('cf-pct-expense');
+        const balNoteEl = document.getElementById('cf-balance-note');
         const trendBadge = document.getElementById('cf-trend-badge');
 
         if (elInc) elInc.textContent = safeFormatBRL(curIncome);
         if (elExp) elExp.textContent = safeFormatBRL(curExpense);
         if (elBal) {
             elBal.textContent = safeFormatBRL(curBalance);
-            elBal.className = `text-sm sm:text-base font-black tabular-nums whitespace-nowrap ${curBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+            elBal.className = `text-base sm:text-lg font-black tabular-nums whitespace-nowrap ${curBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
         }
 
         const maxVal = Math.max(curIncome, curExpense, 1);
-        const incPct = curIncome > 0 ? Math.max(8, Math.round((curIncome / maxVal) * 100)) : 4;
-        const expPct = curExpense > 0 ? Math.max(8, Math.round((curExpense / maxVal) * 100)) : 4;
-        if (barInc) barInc.style.height = `${incPct}%`;
-        if (barExp) barExp.style.height = `${expPct}%`;
+        const incPct = curIncome > 0 ? Math.max(6, Math.round((curIncome / maxVal) * 100)) : 2;
+        const expPct = curExpense > 0 ? Math.max(6, Math.round((curExpense / maxVal) * 100)) : 2;
+        if (barInc) barInc.style.width = `${incPct}%`;
+        if (barExp) barExp.style.width = `${expPct}%`;
+
+        const committedPct = curIncome > 0
+            ? Math.round((curExpense / curIncome) * 100)
+            : (curExpense > 0 ? 100 : 0);
+        if (pctIncEl) {
+            pctIncEl.textContent = curIncome > 0 ? '100% da base' : 'Sem receitas';
+        }
+        if (pctExpEl) {
+            pctExpEl.textContent = curIncome > 0 ? `${committedPct}% da receita` : (curExpense > 0 ? 'Sem receita base' : '0%');
+        }
+        if (balNoteEl) {
+            balNoteEl.textContent = curBalance >= 0
+                ? `Sobra de ${safeFormatBRL(curBalance)} no mês (sem saldo anterior)`
+                : `Déficit de ${safeFormatBRL(Math.abs(curBalance))} no mês (sem saldo anterior)`;
+        }
 
         if (trendBadge) {
             const prevKey = (typeof window.shiftMonthKey === 'function' && currentMonthKey)

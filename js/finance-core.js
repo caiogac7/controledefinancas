@@ -887,6 +887,14 @@
             }
         }
 
+        if (Number.isFinite(options.anchorCurrentBalance) && mKey === refMonth) {
+            let realizedUpToToday = 0;
+            for (let d = 1; d <= cutoffDay; d++) {
+                realizedUpToToday += dailyInitialDelta[d] + realizedDelta[d];
+            }
+            carryIn = round2(Number(options.anchorCurrentBalance) - realizedUpToToday);
+        }
+
         carryIn = round2(carryIn);
         let running = carryIn;
         let minBalance = carryIn;

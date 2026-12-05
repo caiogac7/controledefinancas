@@ -529,3 +529,46 @@ test('computeCategoryBudgetProgress cria entrada automática para categoria não
     assert.equal(res.items.find(i => i.name === 'Educação').spent, 450);
     assert.equal(res.items.find(i => i.name === 'Cartão de Crédito').spent, 800);
 });
+
+test('projectDailyBalance com anchorCurrentBalance ancora o saldo de hoje sem distorções históricas', () => {
+    const banks = [{ id: 'bank_1', name: 'MP', type: 'CHECKING', initialBalance: -4000, includeInTotal: true }];
+    const txs = [
+        { id: 1, month: '2026-12', day: 2, type: 'expense', amount: 200, paid: true, bankId: 'bank_1' },
+        { id: 2, month: '2026-12', day: 10, type: 'expense', amount: 300, paid: false, bankId: 'bank_1' },
+        { id: 3, month: '2026-12', day: 20, type: 'income', amount: 1500, paid: false, bankId: 'bank_1' }
+    ];
+    const proj = FinanCore.projectDailyBalance(txs, banks, '2026-12', {
+        referenceDate: '2026-12-05',
+        anchorCurrentBalance: 1000
+    });
+    const pointDay5 = proj.points.find(p => p.day === 5);
+    assert.equal(pointDay5.realizedBalance, 1000);
+    assert.equal(proj.endingBalance, 2200);
+    assert.equal(proj.minBalance, 700);
+    assert.equal(proj.minDay, 10);
+});
+
+test('FinanNextMonthPreview.computeNextMonthPreview calcula comprometimento e alerta antecipado', () => {
+    const NextMonth = require('../js/next-month-preview.js');
+    const prevDanger = NextMonth.computeNextMonthPreview([
+        { type: 'income', amount: 3000 },
+        { type: 'expense', amount: 1200, inst: '3/10' },
+        { type: 'expense', amount: 1500, isFixed: true },
+        { type: 'expense', amount: 800, isConsolidatedBill: true, total_amount: 800 }
+    ], '2027-01', 'Jan 2027');
+    assert.equal(prevDanger.totalIncome, 3000);
+    assert.equal(prevDanger.totalExpense, 3500);
+    assert.equal(prevDanger.netBalance, -500);
+    assert.equal(prevDanger.commitmentPct, 117);
+    assert.equal(prevDanger.installmentsCount, 1);
+    assert.equal(prevDanger.fixedCount, 1);
+    assert.equal(prevDanger.cardsBillTotal, 800);
+    assert.equal(prevDanger.alertLevel, 'danger');
+
+    const prevWarn = NextMonth.computeNextMonthPreview([
+        { type: 'income', amount: 2000 },
+        { type: 'expense', amount: 1700, inst: '2/4' }
+    ], '2027-01', 'Jan 2027');
+    assert.equal(prevWarn.alertLevel, 'warning');
+    assert.equal(prevWarn.commitmentPct, 85);
+});

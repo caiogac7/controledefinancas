@@ -430,8 +430,11 @@
                         </div>
                     </div>
 
-                    <!-- FAIXA COMPACTA DE CONTAS A PAGAR POR JANELA DE VENCIMENTO -->
-                    <div id="dashboard-payables-strip" class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3"></div>
+                    <!-- FAIXA COMPACTA DE CARTÕES DE CRÉDITO DO MÊS -->
+                    <div id="dashboard-payables-strip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"></div>
+
+                    <!-- PRÉVIA / ALERTA DO PRÓXIMO MÊS -->
+                    <div id="dashboard-next-month-card" class="pluggy-card p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm"></div>
 
                     <!-- LIMITES POR CATEGORIA (PROGRESSO + ALERTAS 80% / 100%) -->
                     <div id="dashboard-budgets-widget" class="pluggy-card p-4 rounded-2xl border border-white/5 shadow-sm"></div>
@@ -469,39 +472,43 @@
                                 <span id="cf-trend-badge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-800 text-slate-300 border border-white/10">Fluxo mensal consolidado</span>
                             </div>
 
-                            <div class="grid grid-cols-12 items-end gap-4">
-                                <!-- Esquerda: Duas barras verticais arredondadas -->
-                                <div class="col-span-5 flex items-end justify-center gap-4 h-32 px-2 py-2 rounded-2xl bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/5">
-                                    <div class="flex flex-col items-center gap-1.5 h-full justify-end">
-                                        <div class="w-7 sm:w-8 flex-1 rounded-full bg-slate-200 dark:bg-slate-800/90 p-1 flex items-end overflow-hidden">
-                                            <div id="cf-bar-income" class="w-full rounded-full bg-gradient-to-t from-emerald-600 to-emerald-400 transition-all duration-500" style="height: 50%"></div>
+                            <div class="space-y-3.5">
+                                <!-- Barra Receitas -->
+                                <div class="space-y-1.5">
+                                    <div class="flex items-center justify-between gap-2 text-xs">
+                                        <span class="font-bold uppercase tracking-wider text-slate-400">Receitas</span>
+                                        <div class="flex items-center gap-2">
+                                            <span id="cf-pct-income" class="text-[10px] font-bold text-emerald-400/80">100% da base</span>
+                                            <strong id="cf-sum-income" class="text-sm sm:text-base font-extrabold text-emerald-400 tabular-nums whitespace-nowrap">R$ 0,00</strong>
                                         </div>
-                                        <span class="text-[10px] font-bold text-emerald-400">Rec</span>
                                     </div>
-                                    <div class="flex flex-col items-center gap-1.5 h-full justify-end">
-                                        <div class="w-7 sm:w-8 flex-1 rounded-full bg-slate-200 dark:bg-slate-800/90 p-1 flex items-end overflow-hidden">
-                                            <div id="cf-bar-expense" class="w-full rounded-full bg-gradient-to-t from-[#D31D38] to-[#FF5C77] transition-all duration-500" style="height: 50%"></div>
-                                        </div>
-                                        <span class="text-[10px] font-bold text-rose-400">Desp</span>
+                                    <div class="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800/90 overflow-hidden p-0.5">
+                                        <div id="cf-bar-income" class="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-500" style="width: 50%"></div>
                                     </div>
                                 </div>
 
-                                <!-- Direita: 3 linhas alinhadas à direita -->
-                                <div class="col-span-7 space-y-2.5 text-right">
-                                    <div>
-                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Receitas</span>
-                                        <strong id="cf-sum-income" class="text-sm sm:text-base font-extrabold text-emerald-400 tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                                <!-- Barra Despesas -->
+                                <div class="space-y-1.5">
+                                    <div class="flex items-center justify-between gap-2 text-xs">
+                                        <span class="font-bold uppercase tracking-wider text-slate-400">Despesas</span>
+                                        <div class="flex items-center gap-2">
+                                            <span id="cf-pct-expense" class="text-[10px] font-bold text-rose-400/90">0% da receita</span>
+                                            <strong id="cf-sum-expense" class="text-sm sm:text-base font-extrabold text-[#FF5C77] tabular-nums whitespace-nowrap">R$ 0,00</strong>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Despesas</span>
-                                        <strong id="cf-sum-expense" class="text-sm sm:text-base font-extrabold text-[#FF5C77] tabular-nums whitespace-nowrap">R$ 0,00</strong>
-                                    </div>
-                                    <div class="pt-2 border-t border-slate-200/70 dark:border-white/10">
-                                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Balanço do Mês</span>
-                                        <strong id="cf-sum-balance" class="text-sm sm:text-base font-black text-white tabular-nums whitespace-nowrap">R$ 0,00</strong>
-                                        <span class="text-[10px] text-slate-400 block leading-tight mt-0.5">Receitas − Despesas (sem saldo anterior)</span>
+                                    <div class="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800/90 overflow-hidden p-0.5">
+                                        <div id="cf-bar-expense" class="h-full rounded-full bg-gradient-to-r from-[#D31D38] to-[#FF5C77] transition-all duration-500" style="width: 50%"></div>
                                     </div>
                                 </div>
+                            </div>
+
+                            <!-- Bloco Balanço do Mês -->
+                            <div class="p-3 rounded-xl bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/5 flex items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Balanço do Mês</span>
+                                    <span id="cf-balance-note" class="text-[11px] text-slate-400 block truncate">Receitas − Despesas (sem saldo anterior)</span>
+                                </div>
+                                <strong id="cf-sum-balance" class="text-base sm:text-lg font-black text-white tabular-nums whitespace-nowrap flex-shrink-0">R$ 0,00</strong>
                             </div>
                         </div>
 
