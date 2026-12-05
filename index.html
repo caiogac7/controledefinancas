@@ -33,13 +33,13 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v38" defer></script>
+    <script src="js/icons.js?v=20261205_v39" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v38">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v39">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -3046,6 +3046,53 @@
         </div>
     </div>
 
+    <!-- ========================================================== -->
+    <!-- PAINEL ADMIN DE CLIENTES & AJUSTE CIRÚRGICO DE FATURAS      -->
+    <!-- ========================================================== -->
+    <div id="admin-clients-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-[105] hidden items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-5xl rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 shadow-2xl max-h-[94dvh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-10 h-10 rounded-2xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">Painel Admin • Suporte a Clientes</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Inspecione contas, faturas e faça ajustes cirúrgicos reversíveis com trava contra sobrescrita.</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeAdminClientsModal()" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-slate-200 flex-shrink-0">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="py-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-slate-100 dark:border-slate-800">
+                <input id="admin-client-search-input" type="search" placeholder="Buscar cliente por nome ou e-mail..." onkeydown="if (event.key === 'Enter') loadAdminClientsOverview()"
+                    class="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <button type="button" onclick="loadAdminClientsOverview()" class="min-h-[44px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition">
+                    <i data-lucide="search" class="w-4 h-4"></i> Buscar Clientes
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-0">
+                <div id="admin-clients-list" class="lg:col-span-5 space-y-2 lg:overflow-y-auto lg:pr-1">
+                    <p class="text-xs text-slate-400 text-center py-6">Carregando clientes...</p>
+                </div>
+
+                <div id="admin-client-detail-panel" class="lg:col-span-7 space-y-3 lg:overflow-y-auto lg:pr-1 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 pt-3 lg:pt-0 lg:pl-4">
+                    <div class="p-6 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-xs text-slate-400">
+                        Selecione um cliente na lista ao lado para inspecionar bancos e ajustar faturas.
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span>Todo ajuste grava snapshot anterior em <strong>Histórico &amp; Reversão</strong>.</span>
+                <button type="button" onclick="closeAdminClientsModal()" class="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">Fechar</button>
+            </div>
+        </div>
+    </div>
+
     
 
     <!-- Modal de Configuração da Chave de API da IA (Google Gemini) -->
@@ -3386,8 +3433,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v38"></script>
-    <script src="js/bootstrap.js?v=20261205_v38"></script>
+    <script src="js/finance-core.js?v=20261205_v39"></script>
+    <script src="js/bootstrap.js?v=20261205_v39"></script>
 
 </body>
 </html>

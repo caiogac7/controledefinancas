@@ -340,3 +340,49 @@ test('Fatura consolidada com resíduo de até 5 centavos após pagamento conta c
     assert.equal(forecast.pendingIncome, 295.00);
     assert.equal(forecast.projectedEndOfMonthBalance, 34.31);
 });
+
+test('Conta reserva/cofrinho isolada não contamina previsão do mês e adiantamento parcial abate fatura corretamente', () => {
+    const activeBankIds = new Set(['bank_conta_principal']);
+    const forecast = FinanCore.computeMonthOperationalForecast([
+        {
+            id: 9101,
+            type: 'expense',
+            isConsolidatedBill: true,
+            bankId: 'card_itau',
+            total_amount: 1200.00,
+            paid_amount: 450.00, // adiantamento / pagamento parcial de fatura
+            pending_amount: 750.00
+        },
+        {
+            id: 9102,
+            type: 'expense',
+            bankId: 'bank_cofrinho_reserva',
+            amount: 500.00,
+            paid: false
+        },
+        {
+            id: 9103,
+            type: 'income',
+            bankId: 'bank_cofrinho_reserva',
+            amount: 200.00,
+            paid: false
+        },
+        {
+            id: 9104,
+            type: 'income',
+            bankId: 'bank_conta_principal',
+            amount: 300.00,
+            paid: false
+        }
+    ], 1000.00, {
+        activeBankIds,
+        excludeIsolatedBanksFromForecast: true
+    });
+
+    // Cofrinho (bank_cofrinho_reserva) entra nos totais gerais, mas NÃO altera projectedEndOfMonthBalance
+    assert.equal(forecast.paidExpense, 450.00);
+    assert.equal(forecast.pendingExpense, 1250.00);
+    assert.equal(forecast.pendingIncome, 500.00);
+    // Previsto no mês considera apenas Saldo Atual (1000) + 300 (principal) - 750 (fatura pendente) = 550,00
+    assert.equal(forecast.projectedEndOfMonthBalance, 550.00);
+});

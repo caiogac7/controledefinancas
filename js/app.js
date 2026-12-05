@@ -3890,6 +3890,375 @@ function openBankModal() {
         }
 
         // =========================================================================
+        // SIMULAÇÃO DRY-RUN DA AUDITORIA & PAINEL ADMIN DE CLIENTES
+        // =========================================================================
+        const _adminPanelState = {
+            clients: [],
+            selectedUserId: null,
+            selectedDetail: null,
+            editingBillId: null
+        };
+
+        async function previewSystemAudit(targetUserId = null) {
+            const btnEl = document.getElementById('btn-audit-preview');
+            const originalHtml = btnEl ? btnEl.innerHTML : '';
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.classList.add('opacity-70', 'cursor-wait');
+                btnEl.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Simulando...`;
+                if (window.lucide) lucide.createIcons();
+            }
+
+            showActionToast('Simulando auditoria sem alterar dados...', 'info');
+            try {
+                const { data, error } = await supabaseClient.rpc('preview_system_audit', {
+                    target_user_id: targetUserId
+                });
+                if (error) {
+                    const details = error.message || error.details || 'Falha na simulação Dry-Run';
+                    showActionToast('❌ Erro na simulação: ' + details, 'error');
+                    alert(`❌ Falha ao simular auditoria no PostgreSQL:\n\n${details}`);
+                    return;
+                }
+
+                const res = data || {};
+                const itens = Array.isArray(res.itens) ? res.itens : [];
+                if (itens.length === 0) {
+                    alert(`✓ Simulação (Dry-Run) Concluída!\n\n• Usuários verificados: ${res.usuarios_verificados || 0}\n• Faturas com divergência: 0\n• Parcelas sintéticas detectadas: 0\n\nNenhuma alteração é necessária. Todas as faturas travadas e quitadas foram preservadas.`);
+                    showActionToast('Simulação concluída: base 100% consistente.', 'success');
+                } else {
+                    const previewLines = itens.slice(0, 15).map(it =>
+                        `• ${it.usuario || it.email} | ${it.cartao} (${it.mes}): de ${formatBRL(it.antes)} para ${formatBRL(it.depois)} — ${it.motivo || ''}`
+                    ).join('\n');
+                    const extra = itens.length > 15 ? `\n... e mais ${itens.length - 15} item(ns).` : '';
+                    alert(`🔍 Resultado da Simulação (Dry-Run — NADA FOI ALTERADO):\n\n• Usuários verificados: ${res.usuarios_verificados || 0}\n• Divergências em faturas: ${res.divergencias_faturas || 0}\n• Sintéticas para limpeza: ${res.sinteticas_encontradas || 0}\n\nITENS DETECTADOS:\n${previewLines}${extra}\n\nDica: para corrigir um cliente específico com segurança, use o "Painel Admin de Clientes".`);
+                    showActionToast(`Simulação detectou ${itens.length} divergência(s).`, 'info');
+                }
+            } catch (err) {
+                console.error('Erro inesperado na simulação Dry-Run:', err);
+                showActionToast('❌ Erro inesperado na simulação: ' + (err?.message || err), 'error');
+            } finally {
+                if (btnEl) {
+                    btnEl.disabled = false;
+                    btnEl.classList.remove('opacity-70', 'cursor-wait');
+                    btnEl.innerHTML = originalHtml;
+                    if (window.lucide) lucide.createIcons();
+                }
+            }
+        }
+
+        async function openAdminClientsModal() {
+            const modal = document.getElementById('admin-clients-modal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            if (window.lucide) lucide.createIcons();
+            await loadAdminClientsOverview();
+        }
+
+        function closeAdminClientsModal() {
+            const modal = document.getElementById('admin-clients-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function loadAdminClientsOverview() {
+            const listEl = document.getElementById('admin-clients-list');
+            const searchInput = document.getElementById('admin-client-search-input');
+            if (!listEl) return;
+
+            const term = searchInput ? String(searchInput.value || '').trim() : '';
+            listEl.innerHTML = `<div class="flex items-center justify-center py-8 text-xs text-slate-400"><i data-lucide="loader-2" class="w-4 h-4 animate-spin mr-2"></i> Carregando clientes...</div>`;
+            if (window.lucide) lucide.createIcons();
+
+            try {
+                const { data, error } = await supabaseClient.rpc('admin_list_clients_overview', {
+                    search_term: term || null
+                });
+                if (error) {
+                    listEl.innerHTML = `<p class="text-xs text-rose-400 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">${escapeHtml(error.message || 'Erro ao carregar clientes.')}</p>`;
+                    return;
+                }
+
+                const clients = Array.isArray(data) ? data : [];
+                _adminPanelState.clients = clients;
+
+                if (clients.length === 0) {
+                    listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Nenhum cliente encontrado.</p>`;
+                    return;
+                }
+
+                listEl.innerHTML = clients.map(c => {
+                    const isSelected = String(_adminPanelState.selectedUserId || '') === String(c.id);
+                    const safeId = escapeJsAttr(c.id);
+                    const openCount = Number(c.open_bills_count || 0);
+                    const lockedCount = Number(c.locked_bills_count || 0);
+                    return `
+                        <button type="button" onclick="selectAdminClient('${safeId}')"
+                            class="w-full text-left p-3 rounded-2xl border transition flex flex-col gap-1.5 ${isSelected ? 'bg-indigo-500/15 border-indigo-500/60 ring-1 ring-indigo-500/40' : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/70 hover:border-indigo-400/50'}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(c.name || 'Sem nome')}</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0 ${c.role === 'admin' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}">${escapeHtml(c.role || 'user')}</span>
+                            </div>
+                            <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(c.email || '')}</span>
+                            <div class="flex items-center gap-2 flex-wrap text-[10px] font-bold pt-0.5">
+                                <span class="text-slate-400">🏦 ${Number(c.banks_count || 0)} conta(s)</span>
+                                <span class="text-slate-400">💳 ${Number(c.bills_count || 0)} fatura(s)</span>
+                                ${openCount > 0 ? `<span class="text-amber-400">⏳ ${openCount} aberta(s)</span>` : ''}
+                                ${lockedCount > 0 ? `<span class="text-emerald-400">🔒 ${lockedCount} travada(s)</span>` : ''}
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+            } catch (err) {
+                listEl.innerHTML = `<p class="text-xs text-rose-400 p-3">Erro inesperado: ${escapeHtml(err?.message || err)}</p>`;
+            }
+        }
+
+        async function selectAdminClient(userId) {
+            _adminPanelState.selectedUserId = userId;
+            _adminPanelState.editingBillId = null;
+            renderAdminClientsSelectionHighlight();
+
+            const panel = document.getElementById('admin-client-detail-panel');
+            if (!panel) return;
+            panel.innerHTML = `<div class="flex items-center justify-center py-10 text-xs text-slate-400"><i data-lucide="loader-2" class="w-4 h-4 animate-spin mr-2"></i> Carregando contas e faturas do cliente...</div>`;
+            if (window.lucide) lucide.createIcons();
+
+            try {
+                const { data, error } = await supabaseClient.rpc('admin_get_client_bills', {
+                    target_user: userId
+                });
+                if (error) {
+                    panel.innerHTML = `<p class="text-xs text-rose-400 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">${escapeHtml(error.message || 'Falha ao carregar cliente.')}</p>`;
+                    return;
+                }
+                _adminPanelState.selectedDetail = data;
+                renderAdminClientDetailPanel();
+            } catch (err) {
+                panel.innerHTML = `<p class="text-xs text-rose-400 p-3">Erro inesperado: ${escapeHtml(err?.message || err)}</p>`;
+            }
+        }
+
+        function renderAdminClientsSelectionHighlight() {
+            const listEl = document.getElementById('admin-clients-list');
+            if (!listEl || !Array.isArray(_adminPanelState.clients)) return;
+            const clients = _adminPanelState.clients;
+            if (clients.length === 0) return;
+            listEl.innerHTML = clients.map(c => {
+                const isSelected = String(_adminPanelState.selectedUserId || '') === String(c.id);
+                const safeId = escapeJsAttr(c.id);
+                const openCount = Number(c.open_bills_count || 0);
+                const lockedCount = Number(c.locked_bills_count || 0);
+                return `
+                    <button type="button" onclick="selectAdminClient('${safeId}')"
+                        class="w-full text-left p-3 rounded-2xl border transition flex flex-col gap-1.5 ${isSelected ? 'bg-indigo-500/15 border-indigo-500/60 ring-1 ring-indigo-500/40' : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/70 hover:border-indigo-400/50'}">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(c.name || 'Sem nome')}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0 ${c.role === 'admin' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}">${escapeHtml(c.role || 'user')}</span>
+                        </div>
+                        <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(c.email || '')}</span>
+                        <div class="flex items-center gap-2 flex-wrap text-[10px] font-bold pt-0.5">
+                            <span class="text-slate-400">🏦 ${Number(c.banks_count || 0)} conta(s)</span>
+                            <span class="text-slate-400">💳 ${Number(c.bills_count || 0)} fatura(s)</span>
+                            ${openCount > 0 ? `<span class="text-amber-400">⏳ ${openCount} aberta(s)</span>` : ''}
+                            ${lockedCount > 0 ? `<span class="text-emerald-400">🔒 ${lockedCount} travada(s)</span>` : ''}
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderAdminClientDetailPanel() {
+            const panel = document.getElementById('admin-client-detail-panel');
+            const detail = _adminPanelState.selectedDetail;
+            if (!panel || !detail || !detail.user) return;
+
+            const user = detail.user;
+            const banksList = Array.isArray(detail.banks) ? detail.banks : [];
+            const billsList = Array.isArray(detail.bills) ? detail.bills : [];
+            const editingBill = _adminPanelState.editingBillId
+                ? billsList.find(b => String(b.id) === String(_adminPanelState.editingBillId))
+                : null;
+
+            const banksHtml = banksList.length === 0
+                ? `<p class="text-[11px] text-slate-400">Nenhuma conta bancária cadastrada.</p>`
+                : banksList.map(b => `
+                    <div class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0">
+                            <span class="font-bold text-slate-800 dark:text-white truncate block">${escapeHtml(b.emoji || '🏦')} ${escapeHtml(b.name || 'Conta')}</span>
+                            <span class="text-[10px] text-slate-400 uppercase">${escapeHtml(b.type || 'CONTA')}${b.include_in_total ? ' • Soma no mês' : ' • Reserva'}</span>
+                        </div>
+                        <div class="text-right tabular-nums flex-shrink-0">
+                            <span class="text-[10px] text-slate-400 block">Inicial / Pluggy</span>
+                            <strong class="text-slate-700 dark:text-slate-200">${formatBRL(b.pluggy_direct_balance ?? b.initial_balance ?? 0)}</strong>
+                        </div>
+                    </div>
+                `).join('');
+
+            const editFormHtml = editingBill ? `
+                <form onsubmit="submitAdminBillAdjustment(event, '${escapeJsAttr(editingBill.id)}')" class="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/40 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <h5 class="text-xs font-black text-indigo-300 uppercase tracking-wider">Ajustar Fatura • ${escapeHtml(editingBill.card_name || 'Cartão')} (${escapeHtml(editingBill.month)})</h5>
+                        <button type="button" onclick="openAdminBillAdjustForm(null)" class="text-[11px] font-bold text-slate-400 hover:text-white">Cancelar</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="text-[10px] font-bold uppercase text-slate-400 block mb-1">Valor Total (R$)</label>
+                            <input id="admin-adj-total" type="number" step="0.01" min="0" required value="${Number(editingBill.total_amount || 0).toFixed(2)}"
+                                class="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-extrabold text-slate-900 dark:text-white">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold uppercase text-slate-400 block mb-1">Valor Pago (R$)</label>
+                            <input id="admin-adj-paid" type="number" step="0.01" min="0" required value="${Number(editingBill.paid_amount || 0).toFixed(2)}"
+                                class="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-extrabold text-slate-900 dark:text-white">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold uppercase text-slate-400 block mb-1">Status</label>
+                            <select id="admin-adj-status" class="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-extrabold text-slate-900 dark:text-white">
+                                <option value="OPEN" ${editingBill.status !== 'PAID' ? 'selected' : ''}>OPEN (Em Aberto)</option>
+                                <option value="PAID" ${editingBill.status === 'PAID' ? 'selected' : ''}>PAID (Quitada)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                        <input id="admin-adj-reason" type="text" placeholder="Motivo (ex: ajuste após conferência com cliente)" value="${escapeHtml(editingBill.locked_reason || 'Ajuste administrativo manual')}"
+                            class="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white">
+                        <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
+                            <input id="admin-adj-lock" type="checkbox" ${editingBill.locked !== false ? 'checked' : ''} class="w-4 h-4 rounded border-slate-600 text-indigo-500">
+                            <span>🔒 Travar fatura (proteger contra recálculo automático)</span>
+                        </label>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="submit" id="btn-submit-admin-bill" class="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold transition">
+                            Salvar Ajuste &amp; Travar Snapshot
+                        </button>
+                    </div>
+                </form>
+            ` : '';
+
+            const billsHtml = billsList.length === 0
+                ? `<p class="text-[11px] text-slate-400">Nenhuma fatura registrada para este cliente.</p>`
+                : billsList.map(bill => {
+                    const isPaid = bill.status === 'PAID' || Number(bill.pending_amount || 0) <= 0.05;
+                    return `
+                        <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                            <div class="space-y-0.5 min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <strong class="text-slate-900 dark:text-white">${escapeHtml(bill.card_name || 'Cartão')} • ${escapeHtml(bill.month)}</strong>
+                                    <span class="text-[10px] px-2 py-0.5 rounded-full font-extrabold ${isPaid ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">${isPaid ? 'PAID' : 'OPEN'}</span>
+                                    ${bill.locked ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-bold" title="${escapeHtml(bill.locked_reason || 'Fatura travada')}">🔒 Travada</span>` : ''}
+                                </div>
+                                <div class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                    Total: <strong class="text-slate-200">${formatBRL(bill.total_amount)}</strong> • Pago: <strong class="text-emerald-400">${formatBRL(bill.paid_amount)}</strong> • Pendente: <strong class="text-amber-400">${formatBRL(bill.pending_amount)}</strong>
+                                </div>
+                            </div>
+                            <button type="button" onclick="openAdminBillAdjustForm('${escapeJsAttr(bill.id)}')"
+                                class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-indigo-600 hover:text-white text-slate-800 dark:text-slate-100 text-xs font-extrabold whitespace-nowrap transition flex-shrink-0">
+                                Ajustar Fatura
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+
+            panel.innerHTML = `
+                <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <h4 class="text-sm font-black text-slate-900 dark:text-white truncate">${escapeHtml(user.name)}</h4>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(user.email || '')}</p>
+                    </div>
+                    <button type="button" onclick="triggerSystemAuditAndRecalculate('${escapeJsAttr(user.id)}')"
+                        class="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-extrabold whitespace-nowrap transition">
+                        Auditar Só Este Cliente
+                    </button>
+                </div>
+
+                ${editFormHtml}
+
+                <div class="space-y-2">
+                    <h5 class="text-[11px] font-black uppercase tracking-wider text-slate-400">Bancos &amp; Contas (${banksList.length})</h5>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${banksHtml}</div>
+                </div>
+
+                <div class="space-y-2">
+                    <h5 class="text-[11px] font-black uppercase tracking-wider text-slate-400">Faturas de Cartão (${billsList.length})</h5>
+                    <div class="space-y-2">${billsHtml}</div>
+                </div>
+            `;
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function openAdminBillAdjustForm(billId) {
+            _adminPanelState.editingBillId = billId || null;
+            renderAdminClientDetailPanel();
+        }
+
+        async function submitAdminBillAdjustment(event, billId) {
+            if (event) event.preventDefault();
+            const totalEl = document.getElementById('admin-adj-total');
+            const paidEl = document.getElementById('admin-adj-paid');
+            const statusEl = document.getElementById('admin-adj-status');
+            const reasonEl = document.getElementById('admin-adj-reason');
+            const lockEl = document.getElementById('admin-adj-lock');
+            const submitBtn = document.getElementById('btn-submit-admin-bill');
+
+            const newTotal = Number(totalEl?.value ?? 0);
+            const newPaid = Number(paidEl?.value ?? 0);
+            const newStatus = String(statusEl?.value || 'OPEN');
+            const shouldLock = Boolean(lockEl?.checked);
+            const adjustReason = String(reasonEl?.value || 'Ajuste administrativo manual').trim();
+
+            if (!Number.isFinite(newTotal) || newTotal < 0 || !Number.isFinite(newPaid) || newPaid < 0) {
+                showActionToast('Informe valores válidos para Total e Pago.', 'error');
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Salvando...';
+            }
+
+            try {
+                const { data, error } = await supabaseClient.rpc('admin_adjust_credit_bill', {
+                    target_bill_id: billId,
+                    new_total: newTotal,
+                    new_paid: newPaid,
+                    new_status: newStatus,
+                    should_lock: shouldLock,
+                    adjust_reason: adjustReason
+                });
+
+                if (error) {
+                    const msg = error.message || error.details || 'Falha ao salvar ajuste administrativo.';
+                    showActionToast('❌ ' + msg, 'error');
+                    alert(`❌ Erro ao salvar ajuste:\n\n${msg}`);
+                    return;
+                }
+
+                showActionToast(`✓ Fatura ajustada (${formatBRL(data?.total_amount)}) com snapshot salvo!`, 'success');
+                _adminPanelState.editingBillId = null;
+
+                await Promise.all([
+                    loadAdminClientsOverview(),
+                    selectAdminClient(_adminPanelState.selectedUserId)
+                ]);
+
+                if (_adminPanelState.selectedUserId === currentUser?.id) {
+                    await syncDataFromSupabase();
+                    renderAll();
+                }
+            } catch (err) {
+                showActionToast('❌ Erro inesperado: ' + (err?.message || err), 'error');
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Salvar Ajuste & Travar Snapshot';
+                }
+            }
+        }
+
+        // =========================================================================
         // HISTÓRICO DE AUDITORIA E REVERSÃO (ROLLBACK)
         // =========================================================================
         async function openSystemAuditHistoryModal() {
@@ -4162,9 +4531,17 @@ function openBankModal() {
                             <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Auditar Minha Conta
                         </button>
                         ${isAdmin ? `
+                        <button type="button" id="btn-audit-preview" onclick="previewSystemAudit(null)" 
+                            class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-extrabold transition flex items-center gap-1.5">
+                            <i data-lucide="search-check" class="w-3.5 h-3.5"></i> Simular (Dry-Run)
+                        </button>
                         <button type="button" id="btn-audit-all" onclick="triggerSystemAuditAndRecalculate(null)" 
                             class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-extrabold transition flex items-center gap-1.5">
                             <i data-lucide="database" class="w-3.5 h-3.5"></i> Recalcular Todos os Clientes (Admin)
+                        </button>
+                        <button type="button" id="btn-admin-clients" onclick="openAdminClientsModal()" 
+                            class="px-3 py-1.5 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border border-fuchsia-500/40 text-xs font-extrabold transition flex items-center gap-1.5">
+                            <i data-lucide="users" class="w-3.5 h-3.5"></i> Painel Admin de Clientes
                         </button>
                         ` : ''}
                         <button type="button" onclick="openSystemAuditHistoryModal()" 
