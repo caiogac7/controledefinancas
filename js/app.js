@@ -9907,106 +9907,110 @@ function openBankModal() {
             const el = document.getElementById('dashboard-payables-strip');
             if (!el) return;
 
-            const effBanks = getEffectiveBanks();
-            let creditCardsList = effBanks.filter(b =>
-                b && (
-                    b.type === 'Cartão de Crédito' ||
-                    String(b.type || '').toUpperCase() === 'CREDIT' ||
-                    String(b.id || '').startsWith('card_')
-                )
-            );
+            try {
+                const effBanks = getEffectiveBanks();
+                let creditCardsList = effBanks.filter(b =>
+                    b && (
+                        b.type === 'Cartão de Crédito' ||
+                        String(b.type || '').toUpperCase() === 'CREDIT' ||
+                        String(b.id || '').startsWith('card_')
+                    )
+                );
 
-            if (creditCardsList.length === 0 && Array.isArray(savedCards) && savedCards.length > 0) {
-                creditCardsList = savedCards.map(c => {
-                    const linked = banks.find(b => String(b.id) === String(c.bankId));
-                    return linked || {
-                        id: c.bankId || c.id,
-                        name: c.name || 'Cartão de Crédito',
-                        emoji: '💳',
-                        type: 'Cartão de Crédito',
-                        closingDay: c.closingDay,
-                        dueDay: c.dueDay,
-                        creditLimit: c.creditLimit,
-                        availableCreditLimit: c.availableCreditLimit,
-                        creditLimitUsed: c.creditLimitUsed
-                    };
-                });
-            }
-
-            if (creditCardsList.length === 0) {
-                el.innerHTML = `
-                    <button type="button" onclick="switchView('cards')"
-                        class="col-span-full pluggy-card p-3 sm:p-4 rounded-2xl border border-dashed border-white/15 bg-slate-900/50 text-left hover:border-[#FF2E4D]/50 transition flex items-center justify-between gap-3">
-                        <div class="min-w-0">
-                            <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block">💳 Cartões de Crédito</span>
-                            <span class="text-xs text-slate-400">Nenhum cartão cadastrado ainda. Clique para cadastrar ou conectar seu cartão.</span>
-                        </div>
-                        <span class="px-3 py-1.5 rounded-xl bg-[#FF2E4D]/20 text-[#FF2E4D] text-xs font-extrabold whitespace-nowrap">Ver Cartões →</span>
-                    </button>
-                `;
-                return;
-            }
-
-            el.innerHTML = creditCardsList.map(cardObj => {
-                const inv = getCardInvoiceForBank(cardObj, monthKey) || { total: 0, paid: 0, pending: 0, status: 'OPEN' };
-                const limits = getCardLimits(cardObj);
-                const cfg = getCardBillingConfig({ bankId: cardObj.id }) || { closingDay: 25, dueDay: 7 };
-                const totalInv = Number(inv.total || 0);
-                const paidInv = Number(inv.paid || 0);
-                const pendInv = Number(inv.pending ?? totalInv);
-                const dueDayStr = String(cfg.dueDay || cardObj.dueDay || 7).padStart(2, '0');
-                const closingDayStr = String(cfg.closingDay || cardObj.closingDay || 25).padStart(2, '0');
-
-                let badgeLabel = `Vence dia ${dueDayStr}`;
-                let badgeCls = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
-                let valCls = 'text-[#FF2E4D]';
-                let cardBorder = 'border-rose-500/20 bg-slate-900/70';
-
-                if (totalInv <= 0.009) {
-                    badgeLabel = 'Sem fatura';
-                    badgeCls = 'bg-slate-800 text-slate-400 border-white/10';
-                    valCls = 'text-slate-300';
-                    cardBorder = 'border-white/5 bg-slate-900/50';
-                } else if (inv.status === 'PAID' || pendInv <= 0.05) {
-                    badgeLabel = '✓ Paga';
-                    badgeCls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-                    valCls = 'text-emerald-400';
-                    cardBorder = 'border-emerald-500/25 bg-emerald-500/5';
-                } else if (paidInv > 0.05) {
-                    badgeLabel = `Falta ${formatBRL(pendInv)}`;
-                    badgeCls = 'bg-amber-500/20 text-amber-300 border-amber-500/35';
-                    valCls = 'text-amber-300';
-                    cardBorder = 'border-amber-500/25 bg-amber-500/5';
+                if (creditCardsList.length === 0 && Array.isArray(savedCards) && savedCards.length > 0) {
+                    creditCardsList = savedCards.map(c => {
+                        const linked = banks.find(b => String(b.id) === String(c.bankId));
+                        return linked || {
+                            id: c.bankId || c.id,
+                            name: c.name || 'Cartão de Crédito',
+                            emoji: '💳',
+                            type: 'Cartão de Crédito',
+                            closingDay: c.closingDay,
+                            dueDay: c.dueDay,
+                            creditLimit: c.creditLimit,
+                            availableCreditLimit: c.availableCreditLimit,
+                            creditLimitUsed: c.creditLimitUsed
+                        };
+                    });
                 }
 
-                const pctUsed = limits?.hasLimits ? Math.min(100, Math.max(0, Math.round(Number(limits.pctUsed || 0)))) : 0;
-                const limitBarColor = pctUsed >= 85 ? 'from-[#D31D38] to-[#FF2E4D]' : (pctUsed >= 60 ? 'from-amber-500 to-orange-400' : 'from-sky-500 to-cyan-400');
-                const subFooter = limits?.hasLimits
-                    ? `
-                        <div class="mt-2 space-y-1">
-                            <div class="flex items-center justify-between text-[10px] text-slate-400 font-semibold">
-                                <span>Disp: ${formatBRL(limits.available || 0)}</span>
-                                <span>${pctUsed}% uso</span>
+                if (creditCardsList.length === 0) {
+                    el.innerHTML = `
+                        <button type="button" onclick="switchView('cards')"
+                            class="col-span-full pluggy-card p-3 sm:p-4 rounded-2xl border border-dashed border-white/15 bg-slate-900/50 text-left hover:border-[#FF2E4D]/50 transition flex items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 block">💳 Cartões de Crédito</span>
+                                <span class="text-xs text-slate-400">Nenhum cartão cadastrado ainda. Clique para cadastrar ou conectar seu cartão.</span>
                             </div>
-                            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                                <div class="h-full rounded-full bg-gradient-to-r ${limitBarColor}" style="width: ${pctUsed}%"></div>
-                            </div>
-                        </div>
-                    `
-                    : `<p class="text-[10px] text-slate-400 mt-1.5">Fech. dia ${closingDayStr} • Venc. dia ${dueDayStr}</p>`;
+                            <span class="px-3 py-1.5 rounded-xl bg-[#FF2E4D]/20 text-[#FF2E4D] text-xs font-extrabold whitespace-nowrap">Ver Cartões →</span>
+                        </button>
+                    `;
+                    return;
+                }
 
-                return `
-                    <button type="button" onclick="switchView('cards')"
-                        class="pluggy-card p-3 sm:p-3.5 rounded-2xl border ${cardBorder} text-left hover:border-[#FF2E4D]/50 active:scale-[0.98] transition flex flex-col justify-between min-h-[84px]">
-                        <div class="flex items-center justify-between gap-2 w-full">
-                            <span class="text-[11px] font-extrabold text-slate-200 truncate">${escapeHtml(cardObj.emoji || '💳')} ${escapeHtml(cardObj.name || 'Cartão')}</span>
-                            <span class="text-[9px] px-2 py-0.5 rounded-full border font-extrabold whitespace-nowrap ${badgeCls}">${escapeHtml(badgeLabel)}</span>
-                        </div>
-                        <strong class="text-sm sm:text-base font-black ${valCls} tabular-nums whitespace-nowrap mt-1">${formatBRL(totalInv)}</strong>
-                        ${subFooter}
-                    </button>
-                `;
-            }).join('');
+                el.innerHTML = creditCardsList.map(cardObj => {
+                    const inv = getCardInvoiceForBank(cardObj, monthKey) || { total: 0, paid: 0, pending: 0, status: 'OPEN' };
+                    const limits = getCardLimits(cardObj);
+                    const cfg = getCardCycleConfig({ bankId: cardObj.id }) || { closingDay: 25, dueDay: 7 };
+                    const totalInv = Number(inv.total || 0);
+                    const paidInv = Number(inv.paid || 0);
+                    const pendInv = Number(inv.pending ?? totalInv);
+                    const dueDayStr = String(cfg.dueDay || cardObj.dueDay || 7).padStart(2, '0');
+                    const closingDayStr = String(cfg.closingDay || cardObj.closingDay || 25).padStart(2, '0');
+
+                    let badgeLabel = `Vence dia ${dueDayStr}`;
+                    let badgeCls = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+                    let valCls = 'text-[#FF2E4D]';
+                    let cardBorder = 'border-rose-500/20 bg-slate-900/70';
+
+                    if (totalInv <= 0.009) {
+                        badgeLabel = 'Sem fatura';
+                        badgeCls = 'bg-slate-800 text-slate-400 border-white/10';
+                        valCls = 'text-slate-300';
+                        cardBorder = 'border-white/5 bg-slate-900/50';
+                    } else if (inv.status === 'PAID' || pendInv <= 0.05) {
+                        badgeLabel = '✓ Paga';
+                        badgeCls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+                        valCls = 'text-emerald-400';
+                        cardBorder = 'border-emerald-500/25 bg-emerald-500/5';
+                    } else if (paidInv > 0.05) {
+                        badgeLabel = `Falta ${formatBRL(pendInv)}`;
+                        badgeCls = 'bg-amber-500/20 text-amber-300 border-amber-500/35';
+                        valCls = 'text-amber-300';
+                        cardBorder = 'border-amber-500/25 bg-amber-500/5';
+                    }
+
+                    const pctUsed = limits?.hasLimits ? Math.min(100, Math.max(0, Math.round(Number(limits.pctUsed || 0)))) : 0;
+                    const limitBarColor = pctUsed >= 85 ? 'from-[#D31D38] to-[#FF2E4D]' : (pctUsed >= 60 ? 'from-amber-500 to-orange-400' : 'from-sky-500 to-cyan-400');
+                    const subFooter = limits?.hasLimits
+                        ? `
+                            <div class="mt-2 space-y-1">
+                                <div class="flex items-center justify-between text-[10px] text-slate-400 font-semibold">
+                                    <span>Disp: ${formatBRL(limits.available || 0)}</span>
+                                    <span>${pctUsed}% uso</span>
+                                </div>
+                                <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                    <div class="h-full rounded-full bg-gradient-to-r ${limitBarColor}" style="width: ${pctUsed}%"></div>
+                                </div>
+                            </div>
+                        `
+                        : `<p class="text-[10px] text-slate-400 mt-1.5">Fech. dia ${closingDayStr} • Venc. dia ${dueDayStr}</p>`;
+
+                    return `
+                        <button type="button" onclick="switchView('cards')"
+                            class="pluggy-card p-3 sm:p-3.5 rounded-2xl border ${cardBorder} text-left hover:border-[#FF2E4D]/50 active:scale-[0.98] transition flex flex-col justify-between min-h-[84px]">
+                            <div class="flex items-center justify-between gap-2 w-full">
+                                <span class="text-[11px] font-extrabold text-slate-200 truncate">${escapeHtml(cardObj.emoji || '💳')} ${escapeHtml(cardObj.name || 'Cartão')}</span>
+                                <span class="text-[9px] px-2 py-0.5 rounded-full border font-extrabold whitespace-nowrap ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+                            </div>
+                            <strong class="text-sm sm:text-base font-black ${valCls} tabular-nums whitespace-nowrap mt-1">${formatBRL(totalInv)}</strong>
+                            ${subFooter}
+                        </button>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.warn('[DashboardCards] Erro ao renderizar faixa de cartões:', err);
+            }
         }
 
         let _activePayablesWindowFilter = 'all';
