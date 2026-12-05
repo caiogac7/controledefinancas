@@ -33,12 +33,12 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v32" defer></script>
+    <script src="js/icons.js?v=20261205_v33" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261205_v32">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v33">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -403,7 +403,7 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2">
                                 <span class="w-2.5 h-2.5 rounded-full bg-[#FF2E4D] shadow-[0_0_8px_#FF2E4D]"></span>
-                                <h3 id="dashboard-banks-header-title" class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">Saldo nas Contas no Mês (Toque no banco para editar ou configurar Reserva)</h3>
+                                <h3 id="dashboard-banks-header-title" class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">Saldo nas Contas no Mês <span class="hidden sm:inline">(Toque no banco para editar ou configurar Reserva)</span></h3>
                                 <button type="button" class="help-tip-btn" data-help-key="dash_bank_balances" aria-label="Explicação sobre Saldo nas Contas e Alinhamento">?</button>
                             </div>
                             <div id="dashboard-banks-actions" class="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
@@ -515,13 +515,42 @@
                             <p class="hidden sm:block text-xs text-slate-300 mt-1 max-w-xl">Conecte seus bancos automaticamente via Open Finance (Pluggy) ou importe arquivos OFX/CSV.</p>
                         </div>
                         <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto">
-                            <!-- Ação Principal em Destaque -->
-                            <button id="btn-pluggy-connect" onclick="openPluggyConnect()" class="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 rounded-xl text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
-                                <i data-lucide="zap" class="w-4 h-4"></i>
-                                <span>Conectar Open Finance (Pluggy)</span>
-                            </button>
-                            <!-- Ações Secundárias em Grid 2x2 no Mobile / Flex no Desktop -->
-                            <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+                            <!-- Ação Principal em Destaque + Novo Banco no Mobile -->
+                            <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                                <button id="btn-pluggy-connect" onclick="openPluggyConnect()" class="w-full sm:w-auto min-h-[44px] md:min-h-0 px-4 py-2.5 bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 rounded-xl text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
+                                    <i data-lucide="zap" class="w-4 h-4"></i>
+                                    <span>Conectar Open Finance (Pluggy)</span>
+                                </button>
+                                <button onclick="openBankModal()" class="md:hidden w-full min-h-[44px] px-3 py-2 bg-white text-slate-950 hover:bg-slate-200 rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                    <span>Novo Banco</span>
+                                </button>
+                            </div>
+                            <!-- Ações Secundárias recolhidas em acordeão no Mobile -->
+                            <details class="md:hidden w-full rounded-xl bg-white/5 border border-white/10">
+                                <summary class="min-h-[44px] px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-200 cursor-pointer list-none">
+                                    <span class="flex items-center gap-1.5"><i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400"></i> Mais ações e ferramentas</span>
+                                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400"></i>
+                                </summary>
+                                <div class="p-2 pt-0 grid grid-cols-1 gap-2">
+                                    <button onclick="openOfxModal()" class="min-h-[44px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                                        <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                                        <span>Importar OFX</span>
+                                    </button>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <button onclick="openBalanceAlignmentModal()" class="min-h-[44px] px-3 py-2 bg-white/10 hover:bg-white/20 border border-white/10 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                                            <i data-lucide="scale" class="w-3.5 h-3.5"></i>
+                                            <span>Alinhar Saldos</span>
+                                        </button>
+                                        <button type="button" onclick="resetAllOpenFinanceAndBanks()" class="min-h-[44px] px-3 py-2 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-rose-200 hover:text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer" title="Excluir todas as contas do Open Finance e resetar bancos">
+                                            <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-400"></i>
+                                            <span>Limpar</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </details>
+                            <!-- Ações Secundárias preservadas intactas no Desktop -->
+                            <div class="hidden md:flex md:flex-wrap gap-2 w-auto">
                                 <button onclick="openBankModal()" class="px-3 py-2 bg-white text-slate-950 hover:bg-slate-200 rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
                                     <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                                     <span>Novo Banco</span>
@@ -560,17 +589,38 @@
                             <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto">
                                 <!-- Botões Principais de Sincronização em Grid 2 Colunas no Mobile -->
                                 <div class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-                                    <button id="btn-sync-all-pluggy-7d" onclick="syncAllPluggyItems('7d')" style="touch-action: manipulation;" class="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm" title="Sincroniza as movimentações dos últimos 7 dias">
+                                    <button id="btn-sync-all-pluggy-7d" onclick="syncAllPluggyItems('7d')" style="touch-action: manipulation;" class="min-h-[44px] md:min-h-0 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm" title="Sincroniza as movimentações dos últimos 7 dias">
                                         <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                                         <span>7 Dias</span>
                                     </button>
-                                    <button id="btn-sync-all-pluggy-total" onclick="syncAllPluggyItems('total')" style="touch-action: manipulation;" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm" title="Puxar absolutamente todo o histórico disponível de todas as instituições">
+                                    <button id="btn-sync-all-pluggy-total" onclick="syncAllPluggyItems('total')" style="touch-action: manipulation;" class="min-h-[44px] md:min-h-0 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-95 shadow-sm" title="Puxar absolutamente todo o histórico disponível de todas as instituições">
                                         <i data-lucide="database" class="w-3.5 h-3.5 text-indigo-200"></i>
                                         <span>Geral</span>
                                     </button>
                                 </div>
-                                <!-- Botões Utilitários Compactos -->
-                                <div class="grid grid-cols-3 sm:flex sm:items-center gap-1.5 w-full sm:w-auto">
+                                <!-- Utilitários Pluggy recolhidos no Mobile -->
+                                <details class="md:hidden w-full rounded-xl bg-slate-100/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                                    <summary class="min-h-[44px] px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer list-none">
+                                        <span class="flex items-center gap-1.5"><i data-lucide="wrench" class="w-3.5 h-3.5 text-rose-400"></i> Utilitários Pluggy</span>
+                                        <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400"></i>
+                                    </summary>
+                                    <div class="p-2 pt-0 grid grid-cols-3 gap-1.5">
+                                        <button type="button" onclick="openPluggyGuideModal()" class="min-h-[44px] px-2.5 py-1.5 bg-rose-950/20 dark:bg-rose-950/40 hover:bg-rose-950/30 text-rose-300 border border-rose-900/30 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition" title="Guia com o passo a passo para conectar seus bancos pelo MeuPluggy">
+                                            <i data-lucide="help-circle" class="w-3.5 h-3.5 text-rose-400"></i>
+                                            <span>Manual</span>
+                                        </button>
+                                        <button type="button" onclick="downloadPluggyDebugJson()" class="min-h-[44px] px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1" title="Baixar arquivo JSON com os dados brutos de cartão e contas recebidos da API Pluggy">
+                                            <i data-lucide="download" class="w-3.5 h-3.5 text-rose-400"></i>
+                                            <span>JSON</span>
+                                        </button>
+                                        <button type="button" onclick="openPluggyConnect()" class="min-h-[44px] px-2.5 py-1.5 bg-[#D31D38] hover:bg-[#B8162F] text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1 shadow-sm transition">
+                                            <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-amber-300"></i>
+                                            <span>Conectar</span>
+                                        </button>
+                                    </div>
+                                </details>
+                                <!-- Botões Utilitários preservados no Desktop -->
+                                <div class="hidden md:flex md:items-center gap-1.5 w-auto">
                                     <button type="button" onclick="openPluggyGuideModal()" class="px-2.5 py-1.5 bg-rose-950/20 dark:bg-rose-950/40 hover:bg-rose-950/30 text-rose-300 border border-rose-900/30 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition" title="Guia com o passo a passo para conectar seus bancos pelo MeuPluggy">
                                         <i data-lucide="help-circle" class="w-3.5 h-3.5 text-rose-400"></i>
                                         <span>Manual</span>
@@ -625,11 +675,11 @@
                             <p class="hidden sm:block text-xs text-slate-300 mt-1 max-w-xl">Gerencie compras parceladas, acompanhe quando cada dívida termina e projete seu saldo nos próximos meses.</p>
                         </div>
                         <div class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full md:w-auto">
-                            <button onclick="openNewInstallmentModal()" class="px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition active:scale-95">
+                            <button onclick="openNewInstallmentModal()" class="min-h-[44px] md:min-h-0 px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition active:scale-95">
                                 <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-100"></i>
                                 <span>Nova Compra</span>
                             </button>
-                            <button onclick="openTransactionModal()" class="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/10 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                            <button onclick="openTransactionModal()" class="min-h-[44px] md:min-h-0 px-3.5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/10 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
                                 <i data-lucide="repeat" class="w-4 h-4 text-rose-400"></i>
                                 <span>Conta Fixa</span>
                             </button>
@@ -698,8 +748,21 @@
                             </div>
                         </div>
 
-                        <!-- Legenda Explicativa das Colunas -->
-                        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px]">
+                        <!-- Legenda Explicativa das Colunas (recolhível no Mobile) -->
+                        <details class="md:hidden rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 text-[11px]">
+                            <summary class="min-h-[44px] px-3 py-2 font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2 cursor-pointer list-none">
+                                <span class="flex items-center gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5 text-[#FF2E4D]"></i> Legenda das colunas</span>
+                                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400"></i>
+                            </summary>
+                            <div class="px-3 pb-3 pt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                                <span class="flex items-center gap-1.5 text-rose-300 font-bold"><span class="w-2.5 h-2.5 rounded-full bg-[#FF2E4D]"></span> 💳 Fatura no mês</span>
+                                <span class="flex items-center gap-1.5 text-slate-300 font-bold"><span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span> 📦 Outras Parcelas</span>
+                                <span class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> (+) Receitas</span>
+                                <span class="flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-bold"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> (-) Despesas</span>
+                                <span class="flex items-center gap-1.5 text-rose-400 font-bold"><span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span> (=) Saldo Projetado</span>
+                            </div>
+                        </details>
+                        <div class="hidden md:flex p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px]">
                             <span class="font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                                 <i data-lucide="info" class="w-3.5 h-3.5 text-[#FF2E4D]"></i> Legenda:
                             </span>
@@ -745,37 +808,37 @@
                 <section id="view-advisor" class="hidden space-y-5">
                     <!-- SELETOR DE MODO DA IA (SUB-ABAS MODERNAS E LIMPAS) -->
                     <div class="flex items-center justify-center p-1 bg-slate-100 dark:bg-slate-800/90 rounded-2xl max-w-sm sm:max-w-md mx-auto border border-slate-200/80 dark:border-slate-700/80 shadow-sm">
-                        <button type="button" id="tab-btn-ai-chat" onclick="switchAiSubTab('chat')" class="flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 bg-[#FF2E4D] text-white shadow-md shadow-rose-950/40 shadow-sm cursor-pointer">
-                            <i data-lucide="message-square" class="w-3.5 h-3.5"></i> 💬 Chat Consultor
+                        <button type="button" id="tab-btn-ai-chat" onclick="switchAiSubTab('chat')" class="flex-1 min-h-[44px] md:min-h-0 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 bg-[#FF2E4D] text-white shadow-md shadow-rose-950/40 shadow-sm cursor-pointer whitespace-nowrap">
+                            <i data-lucide="message-square" class="w-3.5 h-3.5 flex-shrink-0"></i> <span>Chat Consultor</span>
                         </button>
-                        <button type="button" id="tab-btn-ai-sim" onclick="switchAiSubTab('sim')" class="flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] cursor-pointer">
-                            <i data-lucide="scale" class="w-3.5 h-3.5"></i> ⚖️ Simulador de Compras
+                        <button type="button" id="tab-btn-ai-sim" onclick="switchAiSubTab('sim')" class="flex-1 min-h-[44px] md:min-h-0 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] cursor-pointer whitespace-nowrap">
+                            <i data-lucide="scale" class="w-3.5 h-3.5 flex-shrink-0"></i> <span>Simulador de Compras</span>
                         </button>
                     </div>
         
 
                     <!-- Banner de Boas-Vindas & Status da IA -->
                     <div class="bg-gradient-to-r from-[#12131C] via-[#171825] to-[#12131C] border border-rose-500/20 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl text-white shadow-md relative overflow-hidden">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 relative z-10">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 relative z-10">
                             <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-400/20 border border-amber-400/30 flex items-center justify-center text-amber-300 text-2xl shadow-inner flex-shrink-0">
+                                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-amber-400/20 border border-amber-400/30 flex items-center justify-center text-amber-300 text-2xl shadow-inner flex-shrink-0">
                                     <i data-lucide="sparkles" class="w-5 h-5 sm:w-6 sm:h-6"></i>
                                 </div>
                                 <div class="min-w-0">
                                     <div class="flex items-center gap-2 flex-wrap">
-                                        <h3 class="text-base sm:text-lg font-extrabold text-white leading-snug">Consultor Financeiro com IA</h3>
+                                        <h3 class="text-sm sm:text-lg font-extrabold text-white leading-snug">Consultor Financeiro com IA</h3>
                                         <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 whitespace-nowrap">
                                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Ativo & Analisando
                                         </span>
                                     </div>
-                                    <p class="text-xs text-rose-200/90 mt-0.5 leading-snug">Analisa seus saldos, receitas e parcelas para decidir se vale a pena comprar, parcelar ou guardar.</p>
+                                    <p class="hidden sm:block text-xs text-rose-200/90 mt-0.5 leading-snug">Analisa seus saldos, receitas e parcelas para decidir se vale a pena comprar, parcelar ou guardar.</p>
                                 </div>
                             </div>
                             <div class="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto flex-shrink-0">
-                                <button type="button" onclick="openAiKeySettingsModal()" class="px-3 sm:px-3.5 py-2 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                <button type="button" onclick="openAiKeySettingsModal()" class="px-3 sm:px-3.5 py-2 min-h-[44px] md:min-h-[38px] rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap">
                                     <i data-lucide="key" class="w-3.5 h-3.5 text-amber-300"></i> <span id="ai-key-status-label">Chave de API</span>
                                 </button>
-                                <button type="button" onclick="runAiCompleteDiagnosis()" class="px-3 sm:px-4 py-2 min-h-[38px] rounded-xl bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-extrabold transition shadow-lg flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                <button type="button" onclick="runAiCompleteDiagnosis()" class="px-3 sm:px-4 py-2 min-h-[44px] md:min-h-[38px] rounded-xl bg-[#D31D38] hover:bg-[#B8162F] text-white text-xs font-extrabold transition shadow-lg flex items-center justify-center gap-1.5 whitespace-nowrap">
                                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Novo Diagnóstico
                                 </button>
                             </div>
@@ -822,24 +885,24 @@
 
                         <!-- Sugestões Rápidas de Perguntas (Chips clicáveis) -->
                         <div class="flex items-center gap-1.5 flex-wrap">
-                            <button type="button" onclick="sendAiQuickPrompt('Onde estou gastando mais dinheiro este mês e como posso economizar?')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-rose-950/40/50 text-[11px] text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] font-semibold transition border border-slate-200 dark:border-slate-700">
+                            <button type="button" onclick="sendAiQuickPrompt('Onde estou gastando mais dinheiro este mês e como posso economizar?')" class="min-h-[44px] md:min-h-0 px-3 py-1.5 md:px-2.5 md:py-1 rounded-xl md:rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-rose-950/40/50 text-[11px] text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] font-semibold transition border border-slate-200 dark:border-slate-700">
                                 💡 Onde cortar gastos?
                             </button>
-                            <button type="button" onclick="sendAiQuickPrompt('Qual conta devo priorizar para pagar este mês?')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-rose-950/40/50 text-[11px] text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] font-semibold transition border border-slate-200 dark:border-slate-700">
+                            <button type="button" onclick="sendAiQuickPrompt('Qual conta devo priorizar para pagar este mês?')" class="min-h-[44px] md:min-h-0 px-3 py-1.5 md:px-2.5 md:py-1 rounded-xl md:rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-rose-950/40/50 text-[11px] text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] font-semibold transition border border-slate-200 dark:border-slate-700">
                                 🎯 Qual conta priorizar?
                             </button>
-                            <button type="button" onclick="sendAiQuickPrompt('Faça um raio-x do meu orçamento: estou no caminho certo para guardar 20% da renda?')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-rose-950/40/50 text-[11px] text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] font-semibold transition border border-slate-200 dark:border-slate-700">
+                            <button type="button" onclick="sendAiQuickPrompt('Faça um raio-x do meu orçamento: estou no caminho certo para guardar 20% da renda?')" class="min-h-[44px] md:min-h-0 px-3 py-1.5 md:px-2.5 md:py-1 rounded-xl md:rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-rose-950/40/50 text-[11px] text-slate-600 dark:text-slate-300 hover:text-[#FF2E4D] font-semibold transition border border-slate-200 dark:border-slate-700">
                                 📊 Raio-X das Finanças
                             </button>
                         </div>
 
                         <!-- Barra de Envio de Mensagem -->
                         <form onsubmit="event.preventDefault(); handleSendAiChatMessage(event); return false;" class="flex items-center gap-2">
-                            <input type="text" id="ai-chat-input" placeholder="Pergunte algo ou toque no microfone para falar..." class="flex-1 min-w-0 px-3.5 sm:px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FF2E4D] shadow-sm">
-                            <button type="button" onclick="toggleVoiceRecognition()" id="btn-voice-ai-chat" title="Falar por voz / áudio" class="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-extrabold text-xs shadow-sm transition flex items-center justify-center flex-shrink-0 border border-slate-200 dark:border-slate-700">
+                            <input type="text" id="ai-chat-input" placeholder="Pergunte algo ou toque no microfone para falar..." class="flex-1 min-w-0 min-h-[44px] px-3.5 sm:px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#FF2E4D] shadow-sm">
+                            <button type="button" onclick="toggleVoiceRecognition()" id="btn-voice-ai-chat" title="Falar por voz / áudio" aria-label="Falar por voz" class="min-w-[44px] min-h-[44px] p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-extrabold text-xs shadow-sm transition flex items-center justify-center flex-shrink-0 border border-slate-200 dark:border-slate-700">
                                 <i data-lucide="mic" class="w-4 h-4 text-rose-400"></i>
                             </button>
-                            <button type="button" onclick="handleSendAiChatMessage(event)" id="btn-send-ai-chat" class="px-3.5 sm:px-5 py-3 rounded-2xl bg-[#FF2E4D] hover:bg-[#E61937] text-white font-extrabold text-xs shadow-md transition flex items-center gap-1.5 flex-shrink-0">
+                            <button type="button" onclick="handleSendAiChatMessage(event)" id="btn-send-ai-chat" aria-label="Enviar mensagem" class="min-w-[44px] min-h-[44px] px-3.5 sm:px-5 py-3 rounded-2xl bg-[#D31D38] hover:bg-[#B8162F] text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-1.5 flex-shrink-0">
                                 <span class="hidden sm:inline">Enviar</span> <i data-lucide="send" class="w-3.5 h-3.5"></i>
                             </button>
                         </form>
@@ -993,15 +1056,15 @@
                             <p class="hidden sm:block text-xs text-slate-200 mt-1 max-w-xl">Indicadores de comprometimento de renda, divisão de custos fixos vs. parcelados, ranking de gastos e evolução anual.</p>
                         </div>
                         <div class="grid grid-cols-3 sm:flex sm:items-center gap-2 w-full md:w-auto no-print">
-                            <button onclick="window.print()" class="min-h-[38px] px-3 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-xl text-xs font-extrabold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                            <button onclick="window.print()" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-white text-slate-900 hover:bg-slate-200 rounded-xl text-xs font-extrabold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
                                 <i data-lucide="printer" class="w-3.5 h-3.5"></i>
                                 <span>PDF</span>
                             </button>
-                            <button onclick="exportCSV(false)" class="min-h-[38px] px-3 py-2 bg-[#FF2E4D] hover:bg-[#E61937] text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 border border-white/20 transition active:scale-95">
+                            <button onclick="exportCSV(false)" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-[#D31D38] hover:bg-[#B8162F] text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 border border-white/20 transition active:scale-95">
                                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
                                 <span>Mês</span>
                             </button>
-                            <button onclick="exportCSV(true)" class="min-h-[38px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
+                            <button onclick="exportCSV(true)" class="min-h-[44px] md:min-h-[38px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition active:scale-95">
                                 <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
                                 <span>Geral</span>
                             </button>
@@ -1011,19 +1074,19 @@
                     <!-- Navegação Rápida por Sub-abas no Celular (evita excesso de rolagem em telas pequenas) -->
                     <div id="rep-mobile-subtabs" class="md:hidden no-print sticky top-[64px] z-20 -mx-1 px-1 py-1 bg-slate-50/95 dark:bg-[#07080c]/95 backdrop-blur-md">
                         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                            <button type="button" data-rep-mobtab="overview" class="min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition bg-[#FF2E4D] text-white shadow-sm">
+                            <button type="button" data-rep-mobtab="overview" class="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition bg-[#D31D38] text-white shadow-sm">
                                 Resumo
                             </button>
-                            <button type="button" data-rep-mobtab="save" class="min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
+                            <button type="button" data-rep-mobtab="save" class="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
                                 Economizar
                             </button>
-                            <button type="button" data-rep-mobtab="chart" class="min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
+                            <button type="button" data-rep-mobtab="chart" class="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
                                 12 Meses
                             </button>
-                            <button type="button" data-rep-mobtab="details" class="min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
+                            <button type="button" data-rep-mobtab="details" class="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
                                 Gastos
                             </button>
-                            <button type="button" data-rep-mobtab="all" class="min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
+                            <button type="button" data-rep-mobtab="all" class="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800">
                                 Ver Tudo
                             </button>
                         </div>
@@ -1315,14 +1378,14 @@
                             </div>
                             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                                 <div class="flex flex-wrap gap-2">
-                                    <label for="prof-photo-input" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 dark:bg-slate-800 text-xs font-bold text-rose-400 cursor-pointer hover:bg-rose-950/30 transition">
+                                    <label for="prof-photo-input" class="min-h-[44px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 dark:bg-slate-800 text-xs font-bold text-rose-400 cursor-pointer hover:bg-rose-950/30 transition">
                                         <i data-lucide="camera" class="w-3.5 h-3.5"></i> Alterar Foto
                                     </label>
-                                    <button type="button" onclick="reopenCropCurrentPhoto()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition">
+                                    <button type="button" onclick="reopenCropCurrentPhoto()" class="min-h-[44px] md:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition">
                                         <i data-lucide="move" class="w-3.5 h-3.5"></i> Ajustar Foto
                                     </button>
                                 </div>
-                                <button type="submit" class="px-5 py-2 bg-[#FF2E4D] hover:bg-[#E61937] text-white text-xs font-bold rounded-xl shadow transition">
+                                <button type="submit" class="min-h-[44px] md:min-h-0 w-full sm:w-auto px-5 py-2 bg-[#D31D38] hover:bg-[#B8162F] text-white text-xs font-bold rounded-xl shadow transition">
                                     Salvar Alterações
                                 </button>
                             </div>
@@ -1344,7 +1407,7 @@
                                             <p class="text-[11px] text-slate-400">Termos de Uso, Privacidade, Senha e Tour</p>
                                         </div>
                                     </div>
-                                    <button type="button" onclick="startTour()" class="px-3 py-1.5 rounded-xl bg-slate-800 dark:bg-slate-800 hover:bg-rose-950/40 text-rose-400 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 transition" title="Ver tutorial interativo">
+                                    <button type="button" onclick="startTour()" class="min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-xl bg-slate-800 dark:bg-slate-800 hover:bg-rose-950/40 text-rose-400 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 transition" title="Ver tutorial interativo">
                                         <i data-lucide="compass" class="w-3.5 h-3.5"></i> Tour Guiado
                                     </button>
                                 </div>
@@ -1375,16 +1438,16 @@
                             </div>
 
                             <div class="grid grid-cols-2 gap-2 pt-1">
-                                <button onclick="openChangePasswordModal()" class="py-2.5 px-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5">
+                                <button onclick="openChangePasswordModal()" class="min-h-[44px] md:min-h-0 py-2.5 px-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5">
                                     <i data-lucide="key" class="w-3.5 h-3.5 text-rose-400"></i> Redefinir Senha
                                 </button>
-                                <button onclick="openTermsModal()" class="py-2.5 px-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5">
+                                <button onclick="openTermsModal()" class="min-h-[44px] md:min-h-0 py-2.5 px-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5">
                                     <i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-400"></i> Termos de Uso
                                 </button>
-                                <button onclick="openPrivacyModal()" class="py-2.5 px-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5">
+                                <button onclick="openPrivacyModal()" class="min-h-[44px] md:min-h-0 py-2.5 px-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5">
                                     <i data-lucide="shield" class="w-3.5 h-3.5 text-emerald-500"></i> Privacidade
                                 </button>
-                                <button onclick="openDeleteAccountModal()" class="py-2.5 px-3 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-400 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-800 transition flex items-center justify-center gap-1.5">
+                                <button onclick="openDeleteAccountModal()" class="min-h-[44px] md:min-h-0 py-2.5 px-3 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-400 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-800 transition flex items-center justify-center gap-1.5">
                                     <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Excluir Conta
                                 </button>
                             </div>
@@ -3221,8 +3284,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v32"></script>
-    <script src="js/bootstrap.js?v=20261205_v32"></script>
+    <script src="js/finance-core.js?v=20261205_v33"></script>
+    <script src="js/bootstrap.js?v=20261205_v33"></script>
 
 </body>
 </html>
