@@ -1,6 +1,6 @@
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC = 8;
-const BRASIL_API_TIMEOUT_MS = 2500;
+const BRASIL_API_TIMEOUT_MS = 4500;
 
 function cleanDigits(raw) {
     return String(raw || '').replace(/\D+/g, '');
@@ -120,36 +120,83 @@ function mapCnaeToCategory(cnaeCode, cnaeDesc = '', merchantName = '') {
     return 'Outros';
 }
 
-async function fetchCnpjFromBrasilApi(cnpj) {
+async function fetchJsonWithTimeout(url) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), BRASIL_API_TIMEOUT_MS);
     try {
-        const resp = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${encodeURIComponent(cnpj)}`, {
-            headers: { 'Accept': 'application/json' },
+        const resp = await fetch(url, {
+            headers: {
+                'Accept': 'application/json',
+                'User-Agent': 'ControleFinancas/1.0'
+            },
             signal: controller.signal
         });
         if (!resp.ok) return null;
-        const data = await resp.json();
-        if (!data || !data.cnpj) return null;
-        const cnaeCode = String(data.cnae_fiscal || '');
-        const cnaeDesc = String(data.cnae_fiscal_descricao || '');
-        const nomeFantasia = String(data.nome_fantasia || '').trim();
-        const razaoSocial = String(data.razao_social || '').trim();
-        const category = mapCnaeToCategory(cnaeCode, cnaeDesc, nomeFantasia || razaoSocial);
-        return {
-            cnpj: cleanDigits(data.cnpj) || cnpj,
-            razao_social: razaoSocial || null,
-            nome_fantasia: nomeFantasia || null,
-            cnae_fiscal: cnaeCode || null,
-            cnae_descricao: cnaeDesc || null,
-            category,
-            updated_at: new Date().toISOString()
-        };
+        return await resp.json().catch(() => null);
     } catch {
         return null;
     } finally {
         clearTimeout(timer);
     }
+}
+
+async function fetchCnpjFromBrasilApi(cnpj) {
+    const safeCnpj = encodeURIComponent(cnpj);
+    const providers = [
+        {
+            url: `https://minhareceita.org/${safeCnpj}`,
+            parse: (data) => data && data.cnpj ? ({
+                cnpj: cleanDigits(data.cnpj),
+                cnaeCode: String(data.cnae_fiscal || ''),
+                cnaeDesc: String(data.cnae_fiscal_descricao || ''),
+                nomeFantasia: String(data.nome_fantasia || '').trim(),
+                razaoSocial: String(data.razao_social || '').trim()
+            }) : null
+        },
+        {
+            url: `https://brasilapi.com.br/api/cnpj/v1/${safeCnpj}`,
+            parse: (data) => data && data.cnpj ? ({
+                cnpj: cleanDigits(data.cnpj),
+                cnaeCode: String(data.cnae_fiscal || ''),
+                cnaeDesc: String(data.cnae_fiscal_descricao || ''),
+                nomeFantasia: String(data.nome_fantasia || '').trim(),
+                razaoSocial: String(data.razao_social || '').trim()
+            }) : null
+        },
+        {
+            url: `https://publica.cnpj.ws/cnpj/${safeCnpj}`,
+            parse: (data) => {
+                const est = data?.estabelecimento;
+                const doc = cleanDigits(est?.cnpj);
+                if (!doc) return null;
+                return {
+                    cnpj: doc,
+                    cnaeCode: String(est?.atividade_principal?.id || ''),
+                    cnaeDesc: String(est?.atividade_principal?.descricao || ''),
+                    nomeFantasia: String(est?.nome_fantasia || '').trim(),
+                    razaoSocial: String(data?.razao_social || '').trim()
+                };
+            }
+        }
+    ];
+
+    for (let i = 0; i < providers.length; i += 1) {
+        const data = await fetchJsonWithTimeout(providers[i].url);
+        const parsed = providers[i].parse(data);
+        if (!parsed) continue;
+        const category = mapCnaeToCategory(parsed.cnaeCode, parsed.cnaeDesc, parsed.nomeFantasia || parsed.razaoSocial);
+        return {
+            cnpj: parsed.cnpj || cnpj,
+            razao_social: parsed.razaoSocial || null,
+            nome_fantasia: parsed.nomeFantasia || null,
+            cnae_fiscal: parsed.cnaeCode || null,
+            cnae_descricao: parsed.cnaeDesc || null,
+            category,
+            updated_at: new Date().toISOString()
+        };
+    }
+
+    return null;
 }
 
 async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_URL, serviceKey = '', anonKey = '', authHeader = '', maxExternalLookups = MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC } = {}) {

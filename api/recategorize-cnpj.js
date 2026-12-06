@@ -88,7 +88,7 @@ module.exports = async function handler(req, res) {
             serviceKey,
             anonKey,
             authHeader: `Bearer ${authCheck.jwt}`,
-            maxExternalLookups: 20
+            maxExternalLookups: 12
         });
 
         const idsByCategory = new Map();
@@ -143,3 +143,4 @@ module.exports = async function handler(req, res) {
         return res.status(500).json({ ok: false, error: 'Erro ao processar recategorização por CNPJ.' });
     }
 };
+
