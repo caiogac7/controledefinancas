@@ -565,11 +565,16 @@
         }
     }
 
+    function ensureDragHandles() {
+        injectDragHandles(getGridContainer());
+    }
+
     return {
         DEFAULT_LAYOUT,
         normalizeDashboardLayout,
         moveLayoutItem,
         applyUserLayout,
+        ensureDragHandles,
         syncDynamicWidgets,
         initSortableGrid,
         loadAndApplyDashboardLayout,

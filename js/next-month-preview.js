@@ -225,6 +225,9 @@
                 </div>
             </div>
         `;
+        if (window.FinanDashboardLayout?.ensureDragHandles) {
+            window.FinanDashboardLayout.ensureDragHandles();
+        }
     }
 
     function initNextMonthPreviewHook() {
