@@ -9956,6 +9956,9 @@ function openBankModal() {
             if (window.FinanNextMonthPreview?.renderNextMonthPreviewCard) {
                 window.FinanNextMonthPreview.renderNextMonthPreviewCard(currentMonth.key);
             }
+            if (window.FinanBalanceProjection?.renderDashboardBalanceProjection) {
+                window.FinanBalanceProjection.renderDashboardBalanceProjection(operationalMonthTxs, currentMonth.key);
+            }
             renderTransactionsList(operationalMonthTxs);
         }
 

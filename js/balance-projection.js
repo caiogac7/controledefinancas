@@ -13,6 +13,7 @@
     'use strict';
 
     let _projectionChart = null;
+    let _chartRetryCount = 0;
 
     function formatBRLSafe(val) {
         if (typeof window !== 'undefined' && typeof window.formatBRL === 'function') {
@@ -95,7 +96,15 @@
         }
 
         const canvas = document.getElementById('dashboard-balance-projection-canvas');
-        if (!canvas || typeof window.Chart !== 'function') return;
+        if (!canvas) return;
+        if (typeof window.Chart !== 'function') {
+            if (_chartRetryCount < 10) {
+                _chartRetryCount += 1;
+                setTimeout(() => renderDashboardBalanceProjection(explicitTxs, explicitMonthKey), 200);
+            }
+            return;
+        }
+        _chartRetryCount = 0;
 
         const { labels, realized, projected } = buildChartDatasets(proj);
 
