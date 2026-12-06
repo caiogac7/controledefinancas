@@ -33,7 +33,7 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
     <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
 
-    <script src="js/icons.js?v=20261205_v47" defer></script>
+    <script src="js/icons.js?v=20261205_v48" defer></script>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
@@ -42,7 +42,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="css/style.css?v=20261205_v47">
+    <link rel="stylesheet" href="css/style.css?v=20261205_v48">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -266,6 +266,10 @@
 
             <!-- Rodapé da Sidebar -->
             <div class="pt-4 border-t border-slate-800/80 space-y-2">
+                <button type="button" id="btn-sidebar-edit-layout" onclick="switchView('dashboard'); window.FinanDashboardLayout?.toggleEditMode();" class="w-full py-1.5 px-3 rounded-xl bg-transparent hover:bg-white/5 text-slate-400/80 hover:text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition border border-white/5" title="Reorganizar ou ocultar cards da Home">
+                    <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+                    <span>Editar layout</span>
+                </button>
                 <button type="button" id="btn-sidebar-privacy" onclick="togglePrivacy()" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/90 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-2 transition border border-slate-200/70 dark:border-white/5" title="Ocultar ou mostrar valores sensíveis na tela">
                     <i id="sidebar-privacy-icon" data-lucide="eye" class="w-3.5 h-3.5"></i>
                     <span id="sidebar-privacy-label">Ocultar valores</span>
@@ -373,14 +377,6 @@
                             </div>
                         </div>
                         <div id="family-view-buttons" class="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl"></div>
-                    </div>
-
-                    <!-- BARRA SUTIL DE EDIÇÃO DE LAYOUT (ESTILO iOS) -->
-                    <div id="dashboard-customize-bar" class="flex flex-wrap items-center justify-end gap-2">
-                        <button type="button" id="btn-toggle-edit-layout" onclick="window.FinanDashboardLayout?.toggleEditMode()"
-                            class="px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400/75 hover:text-slate-200 hover:bg-white/5 inline-flex items-center gap-1 transition">
-                            <span>Editar layout</span>
-                        </button>
                     </div>
 
                     <div id="dashboard-edit-mode-banner" class="hidden sticky top-16 z-30 p-2.5 sm:p-3 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-rose-500/40 shadow-lg flex flex-wrap items-center justify-between gap-2">
@@ -537,7 +533,7 @@
                         </div>
 
                         <!-- 2 & 3. Seletor + Gráfico de Rosca + Lista Detalhada por Categoria -->
-                        <div id="widget-cashflow-donut" data-widget-label="Despesas/Receitas por Categoria" class="col-span-2 lg:col-span-6 pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
+                        <div id="widget-cashflow-donut" data-widget-label="Despesas/Receitas por Categoria" class="col-span-2 lg:col-span-6 lg:row-span-2 pluggy-card relative p-4 sm:p-5 rounded-2xl border border-white/5 shadow-sm space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div class="min-w-0">
                                     <h3 id="cf-cat-title" class="text-sm font-extrabold text-slate-800 dark:text-white leading-tight">Despesas por categoria</h3>
@@ -2046,6 +2042,10 @@
                 </nav>
 
                 <div class="pt-3 mt-4 border-t border-slate-200/80 dark:border-white/10 space-y-2">
+                    <button type="button" onclick="closeMobileNavDrawer(); switchView('dashboard'); window.FinanDashboardLayout?.toggleEditMode();" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-900/90 text-slate-500 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-2 border border-white/5">
+                        <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+                        <span>Editar layout da Home</span>
+                    </button>
                     <button type="button" onclick="togglePrivacy()" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-2">
                         <i id="drawer-privacy-icon" data-lucide="eye" class="w-3.5 h-3.5"></i>
                         <span id="drawer-privacy-label">Ocultar valores</span>
@@ -3759,8 +3759,8 @@
         </div>
     </div>
 
-    <script src="js/finance-core.js?v=20261205_v47"></script>
-    <script src="js/bootstrap.js?v=20261205_v47"></script>
+    <script src="js/finance-core.js?v=20261205_v48"></script>
+    <script src="js/bootstrap.js?v=20261205_v48"></script>
 
 </body>
 </html>
