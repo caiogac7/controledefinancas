@@ -448,3 +448,62 @@ test('CNPJ categorizer extrai CNPJ valido, mapeia CNAE corretamente e usa cache/
         global.fetch = origFetch;
     }
 });
+
+test('POST /api/recategorize-cnpj exige auth (401) e atualiza extrato com CNPJ via lote', async () => {
+    const recategorizeHandler = require('../api/recategorize-cnpj.js');
+    const origFetch = global.fetch;
+
+    const resUnauth = createHttpMock();
+    await recategorizeHandler({
+        method: 'POST',
+        headers: { origin: 'https://controledefinancas.vercel.app' }
+    }, resUnauth);
+    assert.equal(resUnauth.statusCode, 401);
+
+    let patchedPayload = null;
+    global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.includes('/auth/v1/user')) {
+            return { ok: true, json: async () => ({ id: 'user-cnpj-1', email: 'u@x.com' }) };
+        }
+        if (u.includes('/rest/v1/bank_statements') && (!opts?.method || opts.method === 'GET')) {
+            return {
+                ok: true,
+                json: async () => ([
+                    {
+                        id: 101,
+                        description: 'DROGARIA TESTE',
+                        pluggy_category: 'Compras',
+                        merchant_data: { cnpj: '00.000.000/0001-91' }
+                    }
+                ])
+            };
+        }
+        if (u.includes('cnpj_category_cache') && (!opts?.method || opts.method === 'GET')) {
+            return { ok: true, json: async () => ([{ cnpj: '00000000000191', category: 'Saúde' }]) };
+        }
+        if (u.includes('/rest/v1/bank_statements') && opts?.method === 'PATCH') {
+            patchedPayload = JSON.parse(opts.body);
+            return { ok: true, status: 204, text: async () => '' };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+
+    try {
+        const resOk = createHttpMock();
+        await recategorizeHandler({
+            method: 'POST',
+            headers: {
+                origin: 'https://controledefinancas.vercel.app',
+                authorization: 'Bearer jwt-valido'
+            }
+        }, resOk);
+        assert.equal(resOk.statusCode, 200);
+        assert.equal(resOk.body.ok, true);
+        assert.equal(resOk.body.cnpjsFound, 1);
+        assert.equal(resOk.body.updatedCount, 1);
+        assert.deepEqual(patchedPayload, { pluggy_category: 'Saúde' });
+    } finally {
+        global.fetch = origFetch;
+    }
+});

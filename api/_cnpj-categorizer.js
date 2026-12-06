@@ -152,25 +152,26 @@ async function fetchCnpjFromBrasilApi(cnpj) {
     }
 }
 
-async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_URL, serviceKey = '', authHeader = '' } = {}) {
+async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_URL, serviceKey = '', anonKey = '', authHeader = '', maxExternalLookups = MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC } = {}) {
     const result = new Map();
     const uniqueCnpjs = Array.from(new Set((Array.isArray(cnpjs) ? cnpjs : []).map(cleanDigits).filter(isValidCnpj)));
     if (uniqueCnpjs.length === 0) return result;
 
     const cleanUrl = String(supabaseUrl || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
     const key = String(serviceKey || '').trim();
+    const readApiKey = key || String(anonKey || '').trim();
     const bearer = key ? `Bearer ${key}` : String(authHeader || '').trim();
 
     // 1. Tenta resolver em lote no cache do Supabase
     const missing = new Set(uniqueCnpjs);
-    if (key && bearer) {
+    if (readApiKey && bearer) {
         try {
             const inFilter = uniqueCnpjs.map(c => `"${c}"`).join(',');
             const cacheResp = await fetch(
                 `${cleanUrl}/rest/v1/cnpj_category_cache?select=cnpj,category&cnpj=in.(${encodeURIComponent(inFilter)})`,
                 {
                     headers: {
-                        'apikey': key,
+                        'apikey': readApiKey,
                         'Authorization': bearer
                     }
                 }
@@ -192,8 +193,9 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
         }
     }
 
-    // 2. Consulta até MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC CNPJs novos na BrasilAPI e grava no cache
-    const toFetch = Array.from(missing).slice(0, MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC);
+    // 2. Consulta até maxExternalLookups CNPJs novos na BrasilAPI e grava no cache
+    const limitExternal = Math.max(0, Math.min(50, Number(maxExternalLookups) || MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC));
+    const toFetch = Array.from(missing).slice(0, limitExternal);
     if (toFetch.length === 0) return result;
 
     const fetchedRows = [];
@@ -235,3 +237,4 @@ module.exports = {
     mapCnaeToCategory,
     resolveCategoriesByCnpj
 };
+

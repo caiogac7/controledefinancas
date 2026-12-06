@@ -435,8 +435,77 @@
         renderCategoryAccordion(groups, totalAmount);
     }
 
+    async function runRetroactiveCnpjCategorization() {
+        const btn = document.getElementById('btn-recategorize-cnpj');
+        const statusEl = document.getElementById('cnpj-recategorize-status');
+        const origLabel = btn ? btn.textContent : 'Categorizar Histórico por CNPJ';
+
+        const setStatus = (msg, isErr = false) => {
+            if (statusEl) {
+                statusEl.textContent = msg;
+                statusEl.classList.remove('hidden', 'text-rose-300', 'text-emerald-300', 'text-slate-300');
+                statusEl.classList.add(isErr ? 'text-rose-300' : 'text-emerald-300');
+            }
+            if (typeof window.showActionToast === 'function') {
+                window.showActionToast(msg, isErr ? 'error' : 'success');
+            }
+        };
+
+        try {
+            const client = window.__supabaseClient || window.supabaseClient;
+            const { data: sessData } = client?.auth?.getSession ? await client.auth.getSession() : { data: null };
+            const token = sessData?.session?.access_token;
+            if (!token) {
+                setStatus('Faça login novamente para executar a categorização por CNPJ.', true);
+                return;
+            }
+
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Analisando CNPJs...';
+            }
+            if (statusEl) {
+                statusEl.textContent = 'Consultando CNPJs salvos e CNAE na Receita/BrasilAPI...';
+                statusEl.classList.remove('hidden', 'text-rose-300', 'text-emerald-300');
+                statusEl.classList.add('text-slate-300');
+            }
+
+            const resp = await fetch('/api/recategorize-cnpj', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                }
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data?.ok) {
+                throw new Error(data?.error || 'Falha ao categorizar histórico por CNPJ.');
+            }
+
+            let msg = `Concluído: ${data.scanned || 0} extrato(s) analisado(s), ${data.cnpjsFound || 0} CNPJ(s) encontrado(s) e ${data.updatedCount || 0} atualizado(s).`;
+            if (Number(data.remainingUnresolved || 0) > 0) {
+                msg += ` Ainda restam ${data.remainingUnresolved} CNPJ(s) inédito(s) — clique novamente para continuar o próximo lote.`;
+            }
+            setStatus(msg, false);
+
+            if (Number(data.updatedCount || 0) > 0 && typeof window.loadProfileData === 'function') {
+                await window.loadProfileData();
+            } else if (Number(data.updatedCount || 0) > 0 && typeof window.renderAll === 'function') {
+                window.renderAll({ isMonthSwitch: false });
+            }
+        } catch (err) {
+            setStatus(err?.message || 'Erro ao categorizar por CNPJ.', true);
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = origLabel;
+            }
+        }
+    }
+
     window.setCashflowOverviewMode = setCashflowOverviewMode;
     window.toggleCashflowExpandCards = toggleCashflowExpandCards;
+    window.runRetroactiveCnpjCategorization = runRetroactiveCnpjCategorization;
     window.highlightCashflowSlice = highlightCashflowSlice;
     window.renderHomeCashflowOverview = renderHomeCashflowOverview;
 })();
