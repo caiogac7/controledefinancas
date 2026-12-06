@@ -64,7 +64,7 @@
     }
 
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
-    const APP_CACHE_VERSION = '20261205_v46_cnpj_widgets_fix';
+    const APP_CACHE_VERSION = '20261205_v47_edit_mode_drag';
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
         if (lastAppVer !== APP_CACHE_VERSION) {

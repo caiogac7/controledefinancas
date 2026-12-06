@@ -196,31 +196,52 @@
     let _loadedUserId = null;
     let _sortableInstance = null;
     let _sortableRetryCount = 0;
+    let _isEditMode = false;
 
     function getGridContainer() {
         if (typeof document === 'undefined') return null;
         return document.getElementById('main-dashboard-grid') || document.getElementById('view-dashboard');
     }
 
-    function injectDragHandles(grid) {
-        if (!grid || typeof document === 'undefined') return;
-        const children = Array.from(grid.children);
-        children.forEach(el => {
-            if (!el || !el.classList || !el.classList.contains('pluggy-card')) return;
-            el.classList.add('relative');
-            if (el.querySelector(':scope > .dashboard-drag-handle')) return;
-            const handle = document.createElement('button');
-            handle.type = 'button';
-            handle.className = 'dashboard-drag-handle';
-            handle.title = 'Segure e arraste para reordenar';
-            handle.setAttribute('aria-label', 'Arrastar bloco para reordenar');
-            handle.textContent = '⠿';
-            handle.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-            });
-            el.insertBefore(handle, el.firstChild);
-        });
+    function cleanupLegacyDragHandles(grid) {
+        if (!grid) return;
+        grid.querySelectorAll('.dashboard-drag-handle').forEach(el => el.remove());
+    }
+
+    function applyEditModeState(active) {
+        _isEditMode = Boolean(active);
+        if (typeof document === 'undefined') return;
+        const grid = document.getElementById('main-dashboard-grid');
+        const banner = document.getElementById('dashboard-edit-mode-banner');
+        const customizeBar = document.getElementById('dashboard-customize-bar');
+
+        if (grid) {
+            grid.classList.toggle('is-layout-editing', _isEditMode);
+        }
+        if (banner) {
+            banner.classList.toggle('hidden', !_isEditMode);
+        }
+        if (customizeBar) {
+            customizeBar.classList.toggle('hidden', _isEditMode);
+        }
+        if (_sortableInstance && typeof _sortableInstance.option === 'function') {
+            _sortableInstance.option('disabled', !_isEditMode);
+        }
+    }
+
+    function toggleEditMode(forceState) {
+        const next = typeof forceState === 'boolean' ? forceState : !_isEditMode;
+        if (next) initSortableGrid();
+        applyEditModeState(next);
+        return _isEditMode;
+    }
+
+    function enterEditMode() {
+        return toggleEditMode(true);
+    }
+
+    function exitEditMode() {
+        return toggleEditMode(false);
     }
 
     function applyUserLayout(layout) {
@@ -230,7 +251,7 @@
         const container = getGridContainer();
         if (!container) return normalized;
 
-        injectDragHandles(container);
+        cleanupLegacyDragHandles(container);
 
         normalized.forEach(item => {
             const el = document.getElementById(item.id);
@@ -384,7 +405,7 @@
         const grid = document.getElementById('main-dashboard-grid');
         if (!grid) return null;
 
-        injectDragHandles(grid);
+        cleanupLegacyDragHandles(grid);
 
         if (typeof window.Sortable !== 'function') {
             if (_sortableRetryCount < 15) {
@@ -399,12 +420,17 @@
 
         _sortableInstance = new window.Sortable(grid, {
             animation: 150,
+            disabled: !_isEditMode,
             draggable: '.pluggy-card',
-            handle: '.dashboard-drag-handle',
             ghostClass: 'opacity-50',
             chosenClass: 'sortable-chosen',
+            scroll: true,
+            forceAutoScrollFallback: true,
+            scrollSensitivity: 90,
+            scrollSpeed: 18,
+            bubbleScroll: true,
             delayOnTouchOnly: true,
-            delay: 60,
+            delay: 40,
             onEnd: async function () {
                 const newOrder = Array.from(grid.children)
                     .filter(el => el && el.id)
@@ -566,7 +592,7 @@
     }
 
     function ensureDragHandles() {
-        injectDragHandles(getGridContainer());
+        cleanupLegacyDragHandles(getGridContainer());
     }
 
     return {
@@ -577,6 +603,9 @@
         ensureDragHandles,
         syncDynamicWidgets,
         initSortableGrid,
+        toggleEditMode,
+        enterEditMode,
+        exitEditMode,
         loadAndApplyDashboardLayout,
         saveDashboardLayout,
         openModal: openDashboardLayoutModal,

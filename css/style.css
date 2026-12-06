@@ -591,7 +591,7 @@ html.dark #card-expense {
 }
 
 /* ==========================================================================
-   DASHBOARD PERSONALIZÁVEL (SORTABLEJS + ALÇA DE ARRASTE MOBILE)
+   DASHBOARD PERSONALIZÁVEL (MODO DE EDIÇÃO ESTILO iOS + SORTABLEJS)
    ========================================================================== */
 .dashboard-drag-group.pluggy-card,
 html.light .dashboard-drag-group.pluggy-card,
@@ -604,40 +604,28 @@ html.light .dashboard-drag-group.pluggy-card,
     transform: none !important;
 }
 
-.dashboard-drag-handle {
-    position: absolute;
-    top: 4px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 20;
-    padding: 1px 10px;
-    border-radius: 9999px;
-    font-size: 13px;
-    line-height: 1;
-    letter-spacing: 0.1em;
-    color: rgba(148, 163, 184, 0.65);
-    background: rgba(15, 23, 42, 0.45);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    transition: opacity 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+#main-dashboard-grid.is-layout-editing > .pluggy-card {
+    cursor: grab !important;
+    touch-action: none !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    outline: 1.5px dashed rgba(255, 46, 77, 0.48);
+    outline-offset: 2px;
+    border-radius: 1rem;
+    transition: transform 0.15s ease, outline-color 0.15s ease;
 }
 
-.dashboard-drag-handle:hover,
-.dashboard-drag-handle:active {
-    color: #ffffff;
-    background: rgba(255, 46, 77, 0.35);
-    border-color: rgba(255, 46, 77, 0.55);
+#main-dashboard-grid.is-layout-editing > .pluggy-card:active {
+    cursor: grabbing !important;
+    outline-color: #FF2E4D;
 }
 
-.dashboard-drag-handle:active {
-    cursor: grabbing;
+#main-dashboard-grid.is-layout-editing > .pluggy-card * {
+    pointer-events: none !important;
 }
 
 .sortable-chosen {
-    outline: 2px dashed rgba(255, 46, 77, 0.55);
+    outline: 2px solid #FF2E4D !important;
     outline-offset: 2px;
     border-radius: 1rem;
 }
