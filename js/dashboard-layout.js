@@ -430,7 +430,8 @@
             scrollSpeed: 18,
             bubbleScroll: true,
             delayOnTouchOnly: true,
-            delay: 40,
+            delay: 220,
+            touchStartThreshold: 6,
             onEnd: async function () {
                 const newOrder = Array.from(grid.children)
                     .filter(el => el && el.id)

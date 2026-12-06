@@ -606,13 +606,20 @@ html.light .dashboard-drag-group.pluggy-card,
 
 #main-dashboard-grid.is-layout-editing > .pluggy-card {
     cursor: grab !important;
-    touch-action: none !important;
+    touch-action: pan-y;
     user-select: none !important;
     -webkit-user-select: none !important;
     outline: 1.5px dashed rgba(255, 46, 77, 0.48);
     outline-offset: 2px;
     border-radius: 1rem;
     transition: transform 0.15s ease, outline-color 0.15s ease;
+}
+
+@media (max-width: 767px) {
+    #main-dashboard-grid.is-layout-editing {
+        padding-left: 1.25rem;
+        padding-right: 1.25rem;
+    }
 }
 
 #main-dashboard-grid.is-layout-editing > .pluggy-card:active {
