@@ -48,7 +48,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="css/style.css?v=20261216_polish1">
+    <link rel="stylesheet" href="css/style.css?v=20261216_mobile2">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
@@ -317,6 +317,7 @@
                             </div>
                         </button>
                         <div class="min-w-0">
+                            <p id="mobile-page-title" class="md:hidden">Início</p>
                             <p id="header-user-name" class="hidden sm:block md:hidden text-xs sm:text-sm font-extrabold truncate max-w-[130px] leading-tight notranslate" translate="no">Controle</p>
                             <p class="hidden md:flex items-center gap-2 text-sm font-bold text-slate-200">
                                 <span class="w-2 h-2 rounded-full bg-[#FF2E4D] shadow-[0_0_8px_#FF2E4D]"></span> <span id="desktop-page-title">Visão Geral do Planejamento</span>
@@ -413,7 +414,7 @@
                     <div id="main-dashboard-grid" class="grid grid-cols-2 lg:grid-cols-12 grid-flow-dense gap-2.5 sm:gap-4 perspective-container">
 
                         <!-- CARD 1: SALDO ATUAL / PREVISTO -->
-                        <div id="widget-kpi-balance" data-widget-label="Saldo Atual e Previsto" class="col-span-1 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between min-w-0">
+                        <div id="widget-kpi-balance" data-widget-label="Saldo Atual e Previsto" class="col-span-2 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm flex flex-col justify-between min-w-0">
                             <!-- Bloco 1: Saldo Atual (Data de Hoje) -->
                             <div>
                                 <div class="flex items-center justify-between gap-1 flex-wrap">
@@ -457,7 +458,7 @@
                             <p id="card-expense" class="text-base sm:text-lg md:text-xl font-extrabold mt-1 text-[#FF2E4D] tabular-nums whitespace-nowrap">R$ 0,00</p>
                             <p id="card-expense-sub" class="text-[10px] sm:text-[11px] text-slate-400 mt-1 leading-snug break-words">Pendente: R$ 0,00</p>
                         </div>
-                        <div id="widget-kpi-paid" data-widget-label="Quitação do Mês" class="col-span-1 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
+                        <div id="widget-kpi-paid" data-widget-label="Quitação do Mês" class="col-span-2 lg:col-span-3 pluggy-card relative p-3 sm:p-4 rounded-2xl border border-white/5 shadow-sm min-w-0">
                             <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1">
                                 <span>Quitação do Mês</span>
                                 <button type="button" class="help-tip-btn help-tip-btn--on-dark" data-help-key="dash_paid_pct" aria-label="Explicação da Quitação do Mês">?</button>
@@ -2062,6 +2063,10 @@
                     <button type="button" onclick="togglePrivacy()" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-2">
                         <i id="drawer-privacy-icon" data-lucide="eye" class="w-3.5 h-3.5"></i>
                         <span id="drawer-privacy-label">Ocultar valores</span>
+                    </button>
+                    <button type="button" onclick="toggleDarkMode()" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-2">
+                        <i data-lucide="moon" class="w-3.5 h-3.5"></i>
+                        <span>Alternar tema</span>
                     </button>
                     <button type="button" onclick="closeMobileNavDrawer(); handleLogout();" class="w-full min-h-[44px] py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-rose-950/50 text-rose-500 dark:text-rose-300 text-xs font-semibold flex items-center justify-center gap-2">
                         <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Sair da Conta
@@ -3773,7 +3778,7 @@
     </div>
 
     <script src="js/finance-core.js?v=20261205_v50"></script>
-    <script src="js/ux-a11y.js?v=20261216_polish1" defer></script>
+    <script src="js/ux-a11y.js?v=20261216_mobile2" defer></script>
     <script src="js/bootstrap.js?v=20261216_ux1"></script>
 
 </body>
