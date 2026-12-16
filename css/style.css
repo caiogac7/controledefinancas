@@ -728,3 +728,30 @@ html:not(.dark) #boot-splash { background: radial-gradient(120% 90% at 50% 0%, #
 @media (prefers-reduced-motion: reduce) {
     .boot-spinner, .boot-progress span, .boot-skeleton div { animation: none !important; }
 }
+
+/* Polimento visual mobile/iPhone (2026-12-16): hierarquia, numeros e respiro. */
+:root { --polish-radius: 20px; --polish-gap: 14px; }
+body { letter-spacing: -0.01em; }
+main h1, main h2 { letter-spacing: -0.03em; line-height: 1.12; }
+main h3 { letter-spacing: -0.02em; line-height: 1.25; }
+.pluggy-card, .card, [data-card], .pluggy-bank-card { border-radius: var(--polish-radius) !important; }
+.pluggy-card, .card, [data-card] { box-shadow: 0 10px 30px -18px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.04) !important; }
+html.light .pluggy-card, html.light .card, html.light [data-card] { box-shadow: 0 12px 32px -20px rgba(15,23,42,.28), 0 2px 8px -4px rgba(15,23,42,.08) !important; }
+@media (hover: none) { .pluggy-card:hover, .card:hover, [data-card]:hover, .pluggy-bank-card:hover { transform: none; } }
+button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:active, [role="button"]:active { transform: scale(.985); }
+input, select, textarea { border-radius: 14px !important; }
+input::placeholder, textarea::placeholder { color: #7c8aa0; opacity: 1; }
+[class*="text-2xl"], [class*="text-3xl"], [class*="text-4xl"], .tabular-nums { font-variant-numeric: tabular-nums; }
+[id$="-list"] > *, [id$="-grid-list"] > * { min-width: 0; }
+.empty-state, [data-empty-state] { padding: 28px 18px; text-align: center; border: 1px dashed rgba(148,163,184,.35); border-radius: var(--polish-radius); color: #94a3b8; }
+@media (max-width: 767px) {
+  main { padding-left: max(14px, env(safe-area-inset-left,0px)) !important; padding-right: max(14px, env(safe-area-inset-right,0px)) !important; }
+  main section, main .pluggy-card, main .card { margin-bottom: var(--polish-gap); }
+  main h1 { font-size: clamp(24px, 7vw, 32px) !important; }
+  main h2 { font-size: clamp(19px, 5.4vw, 24px) !important; }
+  .pluggy-card, .card, [data-card] { padding: 16px !important; }
+  #mobile-nav-drawer aside { border-radius: 0 24px 24px 0; box-shadow: 24px 0 60px rgba(0,0,0,.45); }
+  [id$="-modal"] > div { border-radius: 24px !important; }
+}
+@media (max-width: 380px) { :root { --polish-gap: 10px; } .pluggy-card, .card, [data-card] { padding: 14px !important; } }
