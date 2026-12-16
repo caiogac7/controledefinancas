@@ -4844,7 +4844,7 @@ function openBankModal() {
             }
             const d = String(desc || '').toLowerCase();
             if (/uber|99app|99 pop|posto|pessegueiros|combust|gasolina|pedagio|estacionamento|ipva|sem parar/i.test(d)) return 'Transporte';
-            if (/ifood|99food|restaurante|padaria|pad merc|lanch|burger|pizza|mercado|supermercado|extra|assa[ií]|carrefour|hortifruti|acougue/i.test(d)) return 'Alimentação';
+            if (/ifood|99food|restaurante|padaria|pad merc|lanch|burger|pizza|mercado|supermercado|extra|assa[ií]|carrefour|hortifruti|acougue|carnes/i.test(d)) return 'Alimentação';
             if (/netflix|spotify|amazon|prime|disney|hbo|youtube|apple\.com|google|vivo|claro|tim|internet/i.test(d)) return 'Assinatura';
             if (/aluguel|condominio|enel|light|energia|agua|cedae|iptu|gas/i.test(d)) return 'Casa';
             if (/farmacia|drogaria|perfumaria|raia|pacheco|hospital|clinica|medico|exame|unimed|academia/i.test(d)) return 'Saúde';

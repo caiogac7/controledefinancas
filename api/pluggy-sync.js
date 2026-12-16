@@ -348,6 +348,11 @@ function mapPluggyCategory(rawCat, desc, isExpense) {
         return 'Bonificação';
     }
     if (c.includes('cashback')) return 'Cashback';
+    // Descrição do estabelecimento vence a categoria genérica do Pluggy:
+    // posto e açougue/lanche costumam vir como "Shopping" e caíam em Compras.
+    const dn = d.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (/\bposto\b|combust|gasolina|etanol|diesel|estacionamento|pedagio/.test(dn)) return 'Transporte';
+    if (!dn.includes('mercadolivre') && /acougue|carnes|lanche|lanchonete|restaurante|padaria|hortifruti|supermercado|mercearia/.test(dn)) return 'Alimentação';
     if (c.includes('food') || c.includes('restaurant') || c.includes('groceries') || c.includes('aliment') || c.includes('supermarket')) return 'Alimentação';
     if (c.includes('transport') || c.includes('automotive') || c.includes('taxi') || c.includes('fuel')) return 'Transporte';
     if (c.includes('housing') || c.includes('utilities') || c.includes('rent') || c.includes('moradia')) return 'Casa';
