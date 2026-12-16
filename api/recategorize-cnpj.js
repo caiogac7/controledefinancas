@@ -1,8 +1,12 @@
-const { applySecureCors, verifySupabaseUserJwt } = require('./_security');
+const { applySecureCors, verifySupabaseUserJwt, getRequestId, sendGenericError } = require('./_security');
 const { extractCnpjFromPluggyTx, resolveCategoriesByCnpjDetailed } = require('./_cnpj-categorizer');
+const { resolveCategory, isManualCategorySource } = require('./_categorization');
+const { mapPluggyCategory } = require('./pluggy-sync');
 
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
+const PAGE_SIZE = 1000;
+const MAX_ROWS = 20000;
 
 function sanitizeUrl(rawUrl) {
     if (!rawUrl) return DEFAULT_SUPABASE_URL;
@@ -12,144 +16,179 @@ function sanitizeUrl(rawUrl) {
 }
 
 module.exports = async function handler(req, res) {
+    const requestId = getRequestId(req, res);
     const cors = applySecureCors(req, res, {
         methods: 'POST,OPTIONS',
         headers: 'Content-Type, Authorization, X-Requested-With'
     });
-
-    if (req.method === 'OPTIONS') {
-        return res.status(cors.allowed ? 200 : 403).end();
-    }
-    if (!cors.allowed) {
-        return res.status(403).json({ ok: false, error: 'Origem não autorizada' });
-    }
-    if (req.method !== 'POST') {
-        return res.status(405).json({ ok: false, error: 'Método não permitido' });
-    }
+    if (req.method === 'OPTIONS') return res.status(cors.allowed ? 200 : 403).end();
+    if (!cors.allowed) return res.status(403).json({ ok: false, error: 'Origem não autorizada' });
+    if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Método não permitido' });
 
     const authCheck = await verifySupabaseUserJwt(req);
     if (!authCheck.ok) {
-        return res.status(authCheck.status || 401).json({
-            ok: false,
-            error: authCheck.error || 'Sessão inválida ou expirada.'
-        });
+        return res.status(authCheck.status || 401).json({ ok: false, error: authCheck.error || 'Sessão inválida ou expirada.' });
     }
 
     const uid = String(authCheck.user.id);
     const supabaseUrl = sanitizeUrl(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL);
     const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     const anonKey = String(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON).trim();
-    const apiKey = serviceKey || anonKey;
-    const bearer = serviceKey ? `Bearer ${serviceKey}` : `Bearer ${authCheck.jwt}`;
+    // S5/S4: extratos do usuário são lidos/gravados com o JWT dele
+    // (RLS ligado). A service_role é usada só dentro do categorizador
+    // para gravar o cache global de CNPJ.
+    const apiKey = anonKey;
+    const bearer = `Bearer ${authCheck.jwt}`;
     const safeUid = encodeURIComponent(uid);
+    const headers = { 'apikey': apiKey, 'Authorization': bearer };
+    // N10: maxDuration=30; reserva tempo para leitura paginada + PATCHes.
+    const deadlineAt = Date.now() + 26000;
+    const partialErrors = [];
 
     try {
-        const listResp = await fetch(
-            `${supabaseUrl}/rest/v1/bank_statements?select=id,description,raw_description,pluggy_category,merchant_data,payment_data,raw_data&user_id=eq.${safeUid}&type=eq.expense&limit=2000`,
-            {
-                headers: {
-                    'apikey': apiKey,
-                    'Authorization': bearer
+        // N9: paginação honesta com ordem estável (antes limit=2000 sem
+        // ordem truncava em silêncio). Inclui category_source (trava
+        // manual, N8); sem a migration 014, cai para o select legado.
+        const selectWithSource = 'id,description,raw_description,pluggy_category,category_source,merchant_data,payment_data,raw_data';
+        const selectLegacy = 'id,description,raw_description,pluggy_category,merchant_data,payment_data,raw_data';
+        let selectCols = selectWithSource;
+        const statements = [];
+        let truncated = false;
+        for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
+            const url = `${supabaseUrl}/rest/v1/bank_statements?select=${selectCols}&user_id=eq.${safeUid}&type=eq.expense&order=id.asc&offset=${offset}&limit=${PAGE_SIZE}`;
+            const listResp = await fetch(url, { headers });
+            if (!listResp.ok) {
+                if (selectCols === selectWithSource && offset === 0) {
+                    selectCols = selectLegacy;
+                    partialErrors.push('category_source_column_unavailable');
+                    offset -= PAGE_SIZE;
+                    continue;
                 }
+                return res.status(502).json({ ok: false, error: 'Falha ao consultar extratos no banco de dados.', partialErrors });
             }
-        );
-
-        if (!listResp.ok) {
-            return res.status(502).json({ ok: false, error: 'Falha ao consultar extratos no banco de dados.' });
+            const rows = await listResp.json().catch(() => []);
+            const page = Array.isArray(rows) ? rows : [];
+            statements.push(...page);
+            if (page.length < PAGE_SIZE) break;
+            if (offset + PAGE_SIZE >= MAX_ROWS) truncated = true;
         }
+        if (truncated) partialErrors.push('bank_statements_truncated');
 
-        const rows = await listResp.json().catch(() => []);
-        const statements = Array.isArray(rows) ? rows : [];
-
-        const rowCnpjList = [];
+        const rowCnpj = new Map();
         const uniqueCnpjs = new Set();
-        for (let i = 0; i < statements.length; i += 1) {
-            const row = statements[i];
+        let manualLocked = 0;
+        for (const row of statements) {
+            if (isManualCategorySource(row.category_source)) { manualLocked += 1; continue; }
             const cnpj = extractCnpjFromPluggyTx(row);
             if (cnpj) {
-                rowCnpjList.push({ row, cnpj });
+                rowCnpj.set(row.id, cnpj);
                 uniqueCnpjs.add(cnpj);
             }
         }
 
-        if (uniqueCnpjs.size === 0) {
-            return res.status(200).json({
-                ok: true,
-                scanned: statements.length,
-                cnpjsFound: 0,
-                resolvedCnpjs: 0,
-                updatedCount: 0,
-                remainingUnresolved: 0,
-                unresolvableCnpjs: 0,
-                attemptedCnpjs: 0
-            });
-        }
-
-        // Limite alto o bastante para tentar todos os CNPJs típicos num
-        // clique só; o que passar do limite é o único "restante" real.
-        const detailed = await resolveCategoriesByCnpjDetailed(Array.from(uniqueCnpjs), {
-            supabaseUrl,
-            serviceKey,
-            anonKey,
-            authHeader: `Bearer ${authCheck.jwt}`,
-            maxExternalLookups: 50
-        });
+        const detailed = uniqueCnpjs.size > 0
+            ? await resolveCategoriesByCnpjDetailed(Array.from(uniqueCnpjs), {
+                supabaseUrl, serviceKey, anonKey,
+                authHeader: `Bearer ${authCheck.jwt}`,
+                maxExternalLookups: 50,
+                deadlineMs: Math.max(0, Math.min(15000, deadlineAt - Date.now() - 8000))
+            })
+            : { categories: new Map(), attempted: [], unresolvable: [], notAttempted: [], truncated: false };
+        if (detailed.truncated) partialErrors.push('cnpj_categorization_truncated');
         const cnpjCategories = detailed.categories;
 
-        const idsByCategory = new Map();
-        for (let i = 0; i < rowCnpjList.length; i += 1) {
-            const { row, cnpj } = rowCnpjList[i];
-            const resolvedCat = cnpjCategories.get(cnpj);
-            if (!resolvedCat || resolvedCat === 'Outros') continue;
-            if (String(row.pluggy_category || '').trim() === resolvedCat) continue;
-            if (!idsByCategory.has(resolvedCat)) idsByCategory.set(resolvedCat, []);
-            idsByCategory.get(resolvedCat).push(row.id);
+        // N8: recalcula a categoria COMPLETA (descrição forte, marketplace,
+        // CNPJ, Pluggy, fallback) e grava se mudou — inclusive corrigindo
+        // linha antiga errada para Outros/Transferências, não só quando o
+        // CNPJ resolve algo != Outros. Trava manual nunca é tocada.
+        const updatesByKey = new Map(); // `${category}|${source}` -> ids
+        let unchanged = 0;
+        for (const row of statements) {
+            if (isManualCategorySource(row.category_source)) continue;
+            const desc = row.description || row.raw_description || '';
+            const rawPluggy = row.raw_data?.category || '';
+            const mapped = mapPluggyCategory(rawPluggy, desc, true);
+            const cnpj = rowCnpj.get(row.id) || '';
+            const resolved = resolveCategory({
+                desc,
+                pluggyMappedCategory: mapped,
+                cnpj,
+                cnpjCategory: cnpj ? cnpjCategories.get(cnpj) : '',
+                currentCategory: row.pluggy_category,
+                categorySource: row.category_source,
+                isExpense: true
+            });
+            const current = String(row.pluggy_category || '').trim();
+            if (resolved.category === current && String(row.category_source || '') === resolved.source) {
+                unchanged += 1;
+                continue;
+            }
+            const key = `${resolved.category}|${resolved.source}`;
+            if (!updatesByKey.has(key)) updatesByKey.set(key, { category: resolved.category, source: resolved.source, ids: [] });
+            updatesByKey.get(key).ids.push(row.id);
         }
 
         let updatedCount = 0;
-        for (const [category, ids] of idsByCategory.entries()) {
+        let failedCount = 0;
+        for (const { category, source, ids } of updatesByKey.values()) {
             for (let i = 0; i < ids.length; i += 80) {
+                if (Date.now() >= deadlineAt) {
+                    truncated = true;
+                    partialErrors.push('recategorize_deadline');
+                    failedCount += ids.length - i;
+                    break;
+                }
                 const chunk = ids.slice(i, i + 80);
                 const idList = chunk.map(idVal => encodeURIComponent(String(idVal))).join(',');
-                const patchResp = await fetch(
-                    `${supabaseUrl}/rest/v1/bank_statements?user_id=eq.${safeUid}&id=in.(${idList})`,
-                    {
+                const patchUrl = `${supabaseUrl}/rest/v1/bank_statements?user_id=eq.${safeUid}&id=in.(${idList})`;
+                let patchResp = await fetch(patchUrl, {
+                    method: 'PATCH',
+                    headers: { ...headers, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+                    body: JSON.stringify(selectCols === selectWithSource
+                        ? { pluggy_category: category, category_source: source }
+                        : { pluggy_category: category })
+                });
+                if (!patchResp.ok && selectCols === selectWithSource) {
+                    partialErrors.push('category_source_column_unavailable');
+                    patchResp = await fetch(patchUrl, {
                         method: 'PATCH',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'apikey': apiKey,
-                            'Authorization': bearer,
-                            'Prefer': 'return=minimal'
-                        },
+                        headers: { ...headers, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
                         body: JSON.stringify({ pluggy_category: category })
-                    }
-                );
-                if (patchResp.ok) {
-                    updatedCount += chunk.length;
+                    });
+                }
+                if (patchResp.ok) updatedCount += chunk.length;
+                else {
+                    failedCount += chunk.length;
+                    partialErrors.push('bank_statements_patch_error');
                 }
             }
         }
 
-        // remainingUnresolved = só CNPJs ainda NÃO tentados (passaram do
-        // limite do clique). CNPJ tentado e irresolúvel (intermediário,
-        // CNAE genérico -> 'Outros', provedor sem resposta) não é pendência:
-        // contá-lo aqui fazia a tela pedir clique de novo para sempre,
-        // sempre com o mesmo número.
         const resolvedCnpjs = Array.from(cnpjCategories.values()).filter(c => c && c !== 'Outros').length;
-
         return res.status(200).json({
             ok: true,
+            partial: partialErrors.length > 0,
+            partialErrors: Array.from(new Set(partialErrors)),
+            truncated: Boolean(truncated || detailed.truncated),
             scanned: statements.length,
             cnpjsFound: uniqueCnpjs.size,
             resolvedCnpjs,
             updatedCount,
+            failedCount,
+            unchangedCount: unchanged,
+            manualLockedCount: manualLocked,
             remainingUnresolved: detailed.notAttempted.length,
             unresolvableCnpjs: detailed.unresolvable.length,
             attemptedCnpjs: detailed.attempted.length
         });
     } catch (err) {
-        console.error('[RecategorizeCNPJ] Erro inesperado:', err?.message || err);
-        return res.status(500).json({ ok: false, error: 'Erro ao processar recategorização por CNPJ.' });
+        return sendGenericError(res, {
+            status: 500,
+            message: 'Erro ao processar recategorização por CNPJ.',
+            requestId,
+            event: 'recategorize_cnpj_failed',
+            error: err,
+            extra: { partialErrors }
+        });
     }
 };
-

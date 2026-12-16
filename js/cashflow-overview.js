@@ -3,8 +3,15 @@
  * Módulo visual de Fluxo de Caixa Comparativo, Gráfico de Rosca (Chart.js)
  * e Lista Detalhada por Categoria com Progressive Disclosure (Accordion).
  */
-(function () {
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) {
+        module.exports = factory();
+    } else {
+        root.FinanCashflowOverview = factory();
+    }
+}(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
+    const win = typeof window !== 'undefined' ? window : {};
 
     let cashflowViewMode = 'expense';
     let expandCardsInCategoryChart = false;
@@ -27,7 +34,7 @@
     ];
 
     function safeEscapeHtml(str) {
-        if (typeof window.escapeHtml === 'function') return window.escapeHtml(str);
+        if (typeof win.escapeHtml === 'function') return win.escapeHtml(str);
         return String(str || '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
@@ -37,13 +44,13 @@
     }
 
     function safeFormatBRL(val) {
-        if (typeof window.formatBRL === 'function') return window.formatBRL(val);
+        if (typeof win.formatBRL === 'function') return win.formatBRL(val);
         return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
     function isOperationalCashflowEntry(t) {
         if (!t) return false;
-        if (typeof window.isBalanceControlEntry === 'function' && window.isBalanceControlEntry(t)) return false;
+        if (typeof win.isBalanceControlEntry === 'function' && win.isBalanceControlEntry(t)) return false;
         if (t.isInitialBalance || t.isBalanceAdjustment) return false;
         const cat = String(t.cat || t.category || '').trim();
         if (cat === 'Saldo Inicial' || cat === 'Ajuste de Saldo') return false;
@@ -52,43 +59,37 @@
 
     function computeTxOperationalAmount(t) {
         if (!t) return 0;
-        if (t.isConsolidatedBill) {
-            return Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0) || 0;
+        if (t.isConsolidatedBill && t._analysisSource !== 'consolidated_bill_no_detail' && t._analysisSource !== 'consolidated_bill') {
+            return round2Cf(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0);
         }
-        return Number(t.amount || 0) || 0;
+        return round2Cf(t.amount);
     }
 
     function normalizeCatDisplay(rawCat) {
         const clean = String(rawCat || 'Outros').trim();
-        if (window.FinanCore && typeof window.FinanCore.normalizeCategoryLabel === 'function') {
-            return window.FinanCore.normalizeCategoryLabel(clean);
+        const core = win.FinanCore || win.FinanceCore;
+        if (core && typeof core.normalizeCategoryLabel === 'function') {
+            return core.normalizeCategoryLabel(clean);
         }
         return clean || 'Outros';
     }
 
     function extractCategoryIcon(label) {
-        if (typeof window.getCategoryEmoji === 'function') {
-            return window.getCategoryEmoji(label);
+        if (typeof win.getCategoryEmoji === 'function') {
+            return win.getCategoryEmoji(label);
         }
         const match = String(label || '').match(/^\p{Emoji_Presentation}/u);
         return match ? match[0] : '🏷️';
     }
 
-    function updateComparisonSummaryCard(monthTxs, currentMonthKey) {
-        const opTxs = (Array.isArray(monthTxs) ? monthTxs : []).filter(isOperationalCashflowEntry);
-        let curIncome = 0;
-        let curExpense = 0;
-
-        for (let i = 0; i < opTxs.length; i += 1) {
-            const t = opTxs[i];
-            const amt = computeTxOperationalAmount(t);
-            if (t.type === 'income') curIncome += amt;
-            else curExpense += amt;
-        }
-
-        curIncome = Number(curIncome.toFixed(2));
-        curExpense = Number(curExpense.toFixed(2));
-        const curBalance = Number((curIncome - curExpense).toFixed(2));
+    function updateComparisonSummaryCard(monthTxs, currentMonthKey, options = {}) {
+        const stmts = Array.isArray(options.bankStatements) ? options.bankStatements
+            : (Array.isArray(win.bankStatements) ? win.bankStatements : []);
+        const analysis = buildCashflowAnalysisItems(monthTxs, stmts, currentMonthKey,
+            Object.assign({}, options, { expandCards: false }));
+        const curIncome = analysis.totalIncome;
+        const curExpense = analysis.totalExpense;
+        const curBalance = round2Cf(curIncome - curExpense);
 
         const elInc = document.getElementById('cf-sum-income');
         const elExp = document.getElementById('cf-sum-expense');
@@ -129,25 +130,23 @@
         }
 
         if (trendBadge) {
-            const prevKey = (typeof window.shiftMonthKey === 'function' && currentMonthKey)
-                ? window.shiftMonthKey(currentMonthKey, -1)
+            const coreShift = (win.FinanCore || win.FinanceCore)?.shiftMonthKey;
+            const prevKey = currentMonthKey
+                ? ((typeof win.shiftMonthKey === 'function' && win.shiftMonthKey(currentMonthKey, -1)) ||
+                   (typeof coreShift === 'function' && coreShift(currentMonthKey, -1)) || '')
                 : '';
             let prevTxs = [];
             if (prevKey) {
-                if (typeof window.getHomeVisibleTransactions === 'function') {
-                    prevTxs = window.getHomeVisibleTransactions(prevKey);
-                } else if (typeof window.getIndexedMonthTransactions === 'function') {
-                    prevTxs = window.getIndexedMonthTransactions(prevKey);
+                if (typeof win.getHomeVisibleTransactions === 'function') {
+                    prevTxs = win.getHomeVisibleTransactions(prevKey);
+                } else if (typeof win.getIndexedMonthTransactions === 'function') {
+                    prevTxs = win.getIndexedMonthTransactions(prevKey);
                 }
             }
-            const prevOp = (Array.isArray(prevTxs) ? prevTxs : []).filter(isOperationalCashflowEntry);
-            let prevExp = 0;
-            let prevInc = 0;
-            for (let i = 0; i < prevOp.length; i += 1) {
-                const amt = computeTxOperationalAmount(prevOp[i]);
-                if (prevOp[i].type === 'income') prevInc += amt;
-                else prevExp += amt;
-            }
+            const prevAnalysis = buildCashflowAnalysisItems(prevTxs, stmts, prevKey,
+                Object.assign({}, options, { expandCards: false }));
+            const prevExp = prevAnalysis.totalExpense;
+            const prevInc = prevAnalysis.totalIncome;
 
             if (prevExp > 0.01 && curExpense > 0) {
                 const expDeltaPct = Math.round(((curExpense - prevExp) / prevExp) * 100);
@@ -217,7 +216,7 @@
         if (centerValEl) centerValEl.textContent = safeFormatBRL(totalAmount);
         if (!canvas) return;
 
-        if (typeof window.Chart !== 'function') {
+        if (typeof win.Chart !== 'function') {
             if (chartRetryCount < 10) {
                 chartRetryCount += 1;
                 setTimeout(() => {
@@ -228,10 +227,11 @@
         }
         chartRetryCount = 0;
 
-        const hasData = groups.length > 0 && totalAmount > 0;
-        const labels = hasData ? groups.map(g => g.label) : ['Sem movimentações'];
-        const data = hasData ? groups.map(g => g.total) : [1];
-        const colors = hasData ? groups.map(g => g.color.hex) : ['rgba(148, 163, 184, 0.25)'];
+        const positiveGroups = groups.filter(g => g.total > 0);
+        const hasData = positiveGroups.length > 0 && totalAmount > 0;
+        const labels = hasData ? positiveGroups.map(g => g.label) : ['Sem movimentações'];
+        const data = hasData ? positiveGroups.map(g => g.total) : [1];
+        const colors = hasData ? positiveGroups.map(g => g.color.hex) : ['rgba(148, 163, 184, 0.25)'];
 
         if (cashflowDonutChart) {
             try {
@@ -243,7 +243,7 @@
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        cashflowDonutChart = new window.Chart(ctx, {
+        cashflowDonutChart = new win.Chart(ctx, {
             type: 'doughnut',
             data: {
                 labels,
@@ -281,7 +281,7 @@
         const listEl = document.getElementById('cf-category-accordion-list');
         if (!listEl) return;
 
-        if (groups.length === 0 || totalAmount <= 0) {
+        if (groups.length === 0) {
             const emptyLabel = cashflowViewMode === 'income' ? 'receitas lançadas' : 'despesas lançadas';
             listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Sem ${emptyLabel} neste mês.</p>`;
             return;
@@ -293,14 +293,14 @@
             const barWidth = Math.max(3, Math.min(100, pctNum)).toFixed(1);
 
             const itemsHtml = g.items.map(tx => {
-                const desc = safeEscapeHtml(typeof window.getBaseDescription === 'function' ? window.getBaseDescription(tx.desc) : (tx.desc || 'Lançamento'));
+                const desc = safeEscapeHtml(typeof win.getBaseDescription === 'function' ? win.getBaseDescription(tx.desc) : (tx.desc || 'Lançamento'));
                 const dayStr = `Dia ${String(Number(tx.day) || 1).padStart(2, '0')}`;
                 const amt = computeTxOperationalAmount(tx);
                 return `
                     <div class="flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-900/70 text-[11px]">
                         <div class="min-w-0 flex-1">
                             <p class="font-bold text-slate-700 dark:text-slate-200 truncate">${desc}</p>
-                            <span class="text-[10px] text-slate-400">${dayStr}${tx.paid ? ' • ✓ Pago' : ' • ⏳ Pendente'}</span>
+                            <span class="text-[10px] text-slate-400">${dayStr}${tx._analysisSource === 'card_refund' ? ' • Estorno' : tx._analysisSource === 'card_purchase' ? ' • Compra cartão' : tx._analysisSource === 'consolidated_bill_no_detail' ? ' • Fatura sem detalhe' : (tx.paid ? ' • ✓ Pago' : ' • ⏳ Pendente')}</span>
                         </div>
                         <span class="font-extrabold tabular-nums whitespace-nowrap ${cashflowViewMode === 'income' ? 'text-emerald-400' : 'text-rose-400'}">
                             ${safeFormatBRL(amt)}
@@ -338,8 +338,8 @@
             `;
         }).join('');
 
-        if (window.lucide && typeof window.lucide.createIcons === 'function') {
-            window.lucide.createIcons();
+        if (win.lucide && typeof win.lucide.createIcons === 'function') {
+            win.lucide.createIcons();
         }
     }
 
@@ -365,74 +365,325 @@
         renderHomeCashflowOverview(lastRenderedMonthTxs, lastRenderedMonthKey);
     }
 
+    function setCashflowExpandCards(value) {
+        expandCardsInCategoryChart = Boolean(value);
+        renderHomeCashflowOverview(lastRenderedMonthTxs, lastRenderedMonthKey);
+    }
+
     function isStatementCardBillNoise(s) {
         const d = String(s?.desc || s?.description || '').toLowerCase();
         return /pagamento\s*(de\s*)?fatura|pgto\s*fatura|pagamento\s*recebido|pag\s*efetuado|credit\s*card\s*payment|fatura\s*paga/.test(d);
     }
 
-    function renderHomeCashflowOverview(monthTxs, currentMonthKey) {
+    const toCentsCf = (n) => {
+        const v = Number(n || 0);
+        if (!Number.isFinite(v)) return 0;
+        const c = Math.round((Math.abs(v) + 1e-9) * 100);
+        return v < 0 ? -c : c;
+    };
+    const fromCentsCf = (c) => (Math.round(Number(c || 0)) || 0) / 100;
+    const round2Cf = (n) => fromCentsCf(toCentsCf(n));
+
+    function isSyntheticCf(t) {
+        return Boolean(t && (t.isSyntheticGapFill || t.is_synthetic_gap_fill ||
+            String(t.id || '').startsWith('syn_') || String(t.fitid || '').startsWith('pluggy_syn_')));
+    }
+    function isBillCf(t) {
+        return Boolean(t && (t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_') ||
+            String(t.tx_group || t.txGroup || '') === 'CONSOLIDATED_BILL'));
+    }
+    // Aliases de identidade do cartão: bank_pluggy_abc / card_abc / card_bank_pluggy_abc -> abc
+    function cardAliasesCf(t) {
+        if (!t) return [];
+        const raw = [t.bankId, t.bank_id, t.cardId, t.card_id, t.accountId, t.account_id];
+        const out = new Set();
+        raw.filter(Boolean).forEach(v => {
+            let s = String(v);
+            out.add(s);
+            s = s.replace(/^card_/, '').replace(/^bank_pluggy_/, '').replace(/^bank_/, '');
+            if (s && s !== 'geral') out.add(s);
+            if (s.length > 8) out.add(s.slice(0, 8));
+        });
+        return Array.from(out);
+    }
+    function aliasesMatchCf(a, b) {
+        const setB = new Set(b);
+        return a.some(x => setB.has(x));
+    }
+    function statementMonthCf(s) {
+        return String(s.cycleMonth || s.cycle_month ||
+            String(s.billForecastDate || s.bill_forecast_date || '').slice(0, 7) ||
+            s.month || '').slice(0, 7);
+    }
+    function parseFitidListCf(raw) {
+        if (!raw) return [];
+        const list = Array.isArray(raw) ? raw : String(raw).split(',');
+        return list.map(x => String(x || '').trim()).filter(Boolean);
+    }
+
+    /**
+     * N2: fonte única da análise. expandCards=true troca cada fatura consolidada
+     * pelas compras reais DAQUELE cartão (estornos abatendo); cartão sem compras
+     * detalhadas mantém a fatura (não some). Manuais vinculados a cartão ou
+     * conciliados com compra incluída saem; conciliado com Pix/banco fica.
+     * Sintéticas fora do total de realizados. Dedup por fitid/id.
+     * Retorna também a conferência compras × fatura (diferença por cartão e total).
+     */
+    function buildCashflowAnalysisItems(monthTxs, bankStatements, monthKey, options = {}) {
+        const expandCards = options.expandCards !== false;
+        const mk = String(monthKey || '').slice(0, 7);
+        const opTxs = (Array.isArray(monthTxs) ? monthTxs : []).filter(isOperationalCashflowEntry);
+        const bills = opTxs.filter(isBillCf);
+        const excluded = {
+            duplicateStatements: 0, syntheticStatements: 0, syntheticTotal: 0,
+            duplicateManuals: 0, syntheticManuals: 0, cardLinkedManuals: 0,
+            reconciledManuals: 0, billPaymentManuals: 0, scopedOutManuals: 0
+        };
+        let syntheticC = 0;
+
+        // --- Compras/estornos detalhados do extrato do cartão ---
+        const purchases = [];
+        const refunds = [];
+        const seenStmtFitids = new Set();
+        const seenStmtIds = new Set();
+        (Array.isArray(bankStatements) ? bankStatements : []).forEach(s => {
+            if (!s || isBillCf(s)) return;
+            if (mk && statementMonthCf(s) !== mk) return;
+            const txGroup = String(s.tx_group || s.txGroup || '');
+            const isCredit = s.accountType === 'CREDIT' || s.account_type === 'CREDIT' ||
+                Boolean(s.isCreditCardTx || s.is_credit_card_tx) ||
+                txGroup === 'CARD_EXPENSE' || txGroup === 'CARD_REFUND';
+            if (!isCredit) return;
+            if (txGroup && txGroup !== 'CARD_EXPENSE' && txGroup !== 'CARD_REFUND') return;
+            if (isStatementCardBillNoise(s)) return;
+            const excludedIds = Array.isArray(options.excludedBankIds) ? options.excludedBankIds.map(String) : [];
+            if (excludedIds.includes(String(s.bankId || s.bank_id || '')) ||
+                excludedIds.includes(String(s.cardId || s.card_id || ''))) return;
+            const fit = String(s.fitid || '').trim();
+            const sid = s.id != null && String(s.id) !== '' ? String(s.id) : '';
+            if ((fit && seenStmtFitids.has(fit)) || (sid && seenStmtIds.has(sid))) {
+                excluded.duplicateStatements += 1;
+                return;
+            }
+            if (fit) seenStmtFitids.add(fit);
+            if (sid) seenStmtIds.add(sid);
+            const isRefund = txGroup === 'CARD_REFUND' || s.type === 'income';
+            if (isSyntheticCf(s)) {
+                excluded.syntheticStatements += 1;
+                if (!isRefund) syntheticC += Math.abs(toCentsCf(s.amount));
+                return;
+            }
+            const item = Object.assign({}, s, {
+                cat: s.pluggyCategory || s.cat || s.category || (isRefund ? 'Estornos de cartão' : 'Compras'),
+                amount: isRefund ? -Math.abs(round2Cf(s.amount)) : Math.abs(round2Cf(s.amount)),
+                paid: true,
+                _analysisSource: isRefund ? 'card_refund' : 'card_purchase',
+                _aliases: cardAliasesCf(s)
+            });
+            (isRefund ? refunds : purchases).push(item);
+        });
+        excluded.syntheticTotal = fromCentsCf(syntheticC);
+        const detailItems = purchases.concat(refunds);
+        const detailFitids = new Set(detailItems.map(s => String(s.fitid || '').trim()).filter(Boolean));
+        const detailIds = new Set(detailItems.map(s => (s.id != null ? String(s.id) : '')).filter(Boolean));
+
+        // --- Conferência por cartão ---
+        const cards = [];
+        const detailByBill = new Map();
+        const unmatchedDetail = [];
+        detailItems.forEach(item => {
+            const bill = bills.find(b => aliasesMatchCf(item._aliases, cardAliasesCf(b)));
+            if (bill) {
+                if (!detailByBill.has(bill)) detailByBill.set(bill, []);
+                detailByBill.get(bill).push(item);
+            } else {
+                unmatchedDetail.push(item);
+            }
+        });
+        const sumC = (items) => items.reduce((acc, t) => acc + toCentsCf(t.amount), 0);
+        bills.forEach(bill => {
+            const detail = detailByBill.get(bill) || [];
+            const purchasesC = sumC(detail.filter(t => t._analysisSource === 'card_purchase'));
+            const refundsC = -sumC(detail.filter(t => t._analysisSource === 'card_refund'));
+            const consolidatedC = Math.abs(toCentsCf(bill.total_amount ?? bill.invoiceTotal ?? bill.amount ?? 0));
+            cards.push({
+                bankId: String(bill.bankId || bill.bank_id || ''),
+                cardId: String(bill.cardId || bill.card_id || ''),
+                desc: String(bill.desc || 'Fatura'),
+                consolidatedTotal: fromCentsCf(consolidatedC),
+                purchasesTotal: fromCentsCf(purchasesC),
+                refundsTotal: fromCentsCf(refundsC),
+                detailedNetTotal: fromCentsCf(purchasesC - refundsC),
+                difference: fromCentsCf((purchasesC - refundsC) - consolidatedC),
+                hasDetail: detail.length > 0,
+                keptConsolidated: !expandCards || detail.length === 0,
+                status: detail.length === 0 ? 'no_detail'
+                    : (Math.abs((purchasesC - refundsC) - consolidatedC) <= 1 ? 'matched' : 'divergent')
+            });
+        });
+        if (unmatchedDetail.length > 0) {
+            const purchasesC = sumC(unmatchedDetail.filter(t => t._analysisSource === 'card_purchase'));
+            const refundsC = -sumC(unmatchedDetail.filter(t => t._analysisSource === 'card_refund'));
+            cards.push({
+                bankId: String(unmatchedDetail[0].bankId || unmatchedDetail[0].bank_id || ''),
+                cardId: String(unmatchedDetail[0].cardId || unmatchedDetail[0].card_id || ''),
+                desc: 'Cartão sem fatura consolidada no mês',
+                consolidatedTotal: 0,
+                purchasesTotal: fromCentsCf(purchasesC),
+                refundsTotal: fromCentsCf(refundsC),
+                detailedNetTotal: fromCentsCf(purchasesC - refundsC),
+                difference: fromCentsCf(purchasesC - refundsC),
+                hasDetail: true,
+                keptConsolidated: false,
+                status: 'no_consolidated'
+            });
+        }
+        const reconciliation = {
+            cards,
+            consolidatedTotal: fromCentsCf(cards.reduce((a, c) => a + toCentsCf(c.consolidatedTotal), 0)),
+            detailedNetTotal: fromCentsCf(cards.reduce((a, c) => a + toCentsCf(c.detailedNetTotal), 0)),
+            // Diferença só onde há detalhe p/ conferir (sem detalhe não é divergência, é ausência).
+            difference: fromCentsCf(cards.filter(c => c.hasDetail && c.status !== 'no_consolidated')
+                .reduce((a, c) => a + toCentsCf(c.difference), 0)),
+            cardsWithoutDetail: cards.filter(c => !c.hasDetail).length
+        };
+
+        // --- Manuais (não-fatura) ---
+        const scopeIds = options.activeBankIds != null
+            ? new Set((options.activeBankIds instanceof Set ? Array.from(options.activeBankIds) : options.activeBankIds).map(String))
+            : null;
+        const representedAliases = [];
+        bills.forEach(b => representedAliases.push(...cardAliasesCf(b)));
+        detailItems.forEach(s => representedAliases.push(...s._aliases));
+        const expenseItems = [];
+        const incomeItems = [];
+        const seenManualFitids = new Set();
+        const seenManualIds = new Set();
+        opTxs.filter(t => !isBillCf(t)).forEach(t => {
+            const fit = String(t.fitid || '').trim();
+            const tid = t.id != null && String(t.id) !== '' ? `${t._ownerId || ''}|${String(t.id)}` : '';
+            if ((fit && seenManualFitids.has(fit)) || (!fit && tid && seenManualIds.has(tid))) {
+                excluded.duplicateManuals += 1;
+                return;
+            }
+            if (fit) seenManualFitids.add(fit);
+            if (tid) seenManualIds.add(tid);
+            if (isSyntheticCf(t)) { excluded.syntheticManuals += 1; return; }
+            if (scopeIds && !scopeIds.has(String(t.bankId || t.bank_id || 'bank_geral'))) {
+                excluded.scopedOutManuals += 1;
+                return;
+            }
+            const txGroup = String(t.tx_group || t.txGroup || '');
+            if (txGroup === 'BILL_PAYMENT' || txGroup === 'CARD_REFUND') {
+                excluded.billPaymentManuals += 1;
+                return;
+            }
+            const reconciledFitids = parseFitidListCf(t.reconciledFitid || t.reconciled_fitid || t.reconciledFitids);
+            const reconciledWithDetail = (fit && detailFitids.has(fit)) ||
+                (tid && detailIds.has(tid)) ||
+                reconciledFitids.some(f => detailFitids.has(f));
+            if (reconciledWithDetail) { excluded.reconciledManuals += 1; return; }
+            const isCardLinked = Boolean(t.isCreditCardTx || t.accountType === 'CREDIT' ||
+                t.cardId || t.card_id || txGroup === 'CARD_EXPENSE');
+            if (isCardLinked && t.type !== 'income') {
+                const aliases = cardAliasesCf(t);
+                const represented = representedAliases.length > 0 &&
+                    (aliases.length === 0 || aliasesMatchCf(aliases, representedAliases));
+                if (represented) { excluded.cardLinkedManuals += 1; return; }
+            }
+            if (isStatementCardBillNoise(t) && (bills.length > 0 || detailItems.length > 0)) {
+                excluded.billPaymentManuals += 1;
+                return;
+            }
+            const item = Object.assign({}, t, { amount: round2Cf(t.amount), _analysisSource: 'manual' });
+            (t.type === 'income' ? incomeItems : expenseItems).push(item);
+        });
+
+        // --- Faturas / detalhe conforme o modo ---
+        bills.forEach(bill => {
+            const detail = detailByBill.get(bill) || [];
+            if (expandCards && detail.length > 0) {
+                detail.forEach(item => expenseItems.push(item));
+            } else {
+                expenseItems.push(Object.assign({}, bill, {
+                    amount: Math.abs(round2Cf(bill.total_amount ?? bill.invoiceTotal ?? bill.amount ?? 0)),
+                    _analysisSource: detail.length > 0 ? 'consolidated_bill' : 'consolidated_bill_no_detail'
+                }));
+            }
+        });
+        if (expandCards) unmatchedDetail.forEach(item => expenseItems.push(item));
+
+        const clean = (items) => items.map(t => {
+            const copy = Object.assign({}, t);
+            delete copy._aliases;
+            return copy;
+        });
+        const finalExpense = clean(expenseItems);
+        const finalIncome = clean(incomeItems);
+        return {
+            expenseItems: finalExpense,
+            incomeItems: finalIncome,
+            totalExpense: fromCentsCf(sumC(finalExpense)),
+            totalIncome: fromCentsCf(sumC(finalIncome)),
+            reconciliation,
+            excluded
+        };
+    }
+
+    function renderHomeCashflowOverview(monthTxs, currentMonthKey, options = {}) {
         lastRenderedMonthTxs = Array.isArray(monthTxs) ? monthTxs : [];
         lastRenderedMonthKey = String(currentMonthKey || '');
+        if (typeof document === 'undefined') return null;
 
-        updateComparisonSummaryCard(lastRenderedMonthTxs, lastRenderedMonthKey);
+        updateComparisonSummaryCard(lastRenderedMonthTxs, lastRenderedMonthKey, options);
         updateModeButtonsUI();
 
-        const targetType = cashflowViewMode === 'income' ? 'income' : 'expense';
-        let opItems = lastRenderedMonthTxs.filter(t => isOperationalCashflowEntry(t) && t.type === targetType);
+        const stmts = Array.isArray(options.bankStatements) ? options.bankStatements
+            : (Array.isArray(win.bankStatements) ? win.bankStatements : []);
+        const analysis = buildCashflowAnalysisItems(lastRenderedMonthTxs, stmts, lastRenderedMonthKey,
+            Object.assign({}, options, { expandCards: expandCardsInCategoryChart }));
+        win.__lastCashflowReconciliation = analysis.reconciliation;
 
-        if (expandCardsInCategoryChart && targetType === 'expense') {
-            const stmts = Array.isArray(window.bankStatements) ? window.bankStatements : [];
-            const cardPurchases = stmts.filter(s =>
-                s &&
-                String(s.month || '') === lastRenderedMonthKey &&
-                s.type === 'expense' &&
-                (s.accountType === 'CREDIT' || Boolean(s.isCreditCardTx)) &&
-                !s.isConsolidatedBill &&
-                !isStatementCardBillNoise(s)
-            ).map(s => ({
-                ...s,
-                cat: s.pluggyCategory || s.cat || s.category || 'Compras',
-                paid: true
-            }));
-
-            if (cardPurchases.length > 0) {
-                opItems = [
-                    ...opItems.filter(t => !t.isConsolidatedBill && !String(t.fitid || '').startsWith('pluggy_bill_')),
-                    ...cardPurchases
-                ];
+        // Conferência compras x fatura visível no subtítulo (N2).
+        if (expandCardsInCategoryChart && cashflowViewMode !== 'income') {
+            const subEl = document.getElementById('cf-cat-subtitle');
+            if (subEl) {
+                const rec = analysis.reconciliation;
+                let txt = `Compras detalhadas ${safeFormatBRL(rec.detailedNetTotal)} × faturas ${safeFormatBRL(rec.consolidatedTotal)} • diferença ${safeFormatBRL(rec.difference)}`;
+                if (rec.cardsWithoutDetail > 0) txt += ` • ${rec.cardsWithoutDetail} cartão(ões) sem detalhe (fatura mantida)`;
+                if (analysis.excluded.syntheticTotal > 0) txt += ` • sintéticas fora do total: ${safeFormatBRL(analysis.excluded.syntheticTotal)}`;
+                subEl.textContent = txt;
             }
         }
 
+        const opItems = cashflowViewMode === 'income' ? analysis.incomeItems : analysis.expenseItems;
         const groupedMap = new Map();
-        let totalAmount = 0;
-
+        let totalC = 0;
         for (let i = 0; i < opItems.length; i += 1) {
             const tx = opItems[i];
-            const amt = computeTxOperationalAmount(tx);
-            if (amt <= 0) continue;
-            totalAmount += amt;
+            const amtC = toCentsCf(computeTxOperationalAmount(tx));
+            if (amtC === 0) continue;
+            totalC += amtC;
             const label = normalizeCatDisplay(tx.pluggyCategory || tx.cat || tx.category);
-            if (!groupedMap.has(label)) {
-                groupedMap.set(label, { label, total: 0, items: [] });
-            }
+            if (!groupedMap.has(label)) groupedMap.set(label, { label, totalC: 0, items: [] });
             const entry = groupedMap.get(label);
-            entry.total += amt;
+            entry.totalC += amtC;
             entry.items.push(tx);
         }
-
-        totalAmount = Number(totalAmount.toFixed(2));
+        const totalAmount = fromCentsCf(totalC);
         const groups = Array.from(groupedMap.values())
-            .sort((a, b) => b.total - a.total)
+            .sort((a, b) => b.totalC - a.totalC)
             .map((g, idx) => ({
                 label: g.label,
-                total: Number(g.total.toFixed(2)),
+                total: fromCentsCf(g.totalC),
                 icon: extractCategoryIcon(g.label),
                 color: CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length],
-                items: g.items.sort((a, b) => computeTxOperationalAmount(b) - computeTxOperationalAmount(a))
+                items: g.items.sort((a, b) => Math.abs(computeTxOperationalAmount(b)) - Math.abs(computeTxOperationalAmount(a)))
             }));
 
         renderDonutChart(groups, totalAmount);
         renderCategoryAccordion(groups, totalAmount);
+        return analysis;
     }
 
     async function runRetroactiveCnpjCategorization() {
@@ -446,13 +697,13 @@
                 statusEl.classList.remove('hidden', 'text-rose-300', 'text-emerald-300', 'text-slate-300');
                 statusEl.classList.add(isErr ? 'text-rose-300' : 'text-emerald-300');
             }
-            if (typeof window.showActionToast === 'function') {
-                window.showActionToast(msg, isErr ? 'error' : 'success');
+            if (typeof win.showActionToast === 'function') {
+                win.showActionToast(msg, isErr ? 'error' : 'success');
             }
         };
 
         try {
-            const client = window.__supabaseClient || window.supabaseClient;
+            const client = win.__supabaseClient || win.supabaseClient;
             const { data: sessData } = client?.auth?.getSession ? await client.auth.getSession() : { data: null };
             const token = sessData?.session?.access_token;
             if (!token) {
@@ -488,12 +739,15 @@
             } else if (Number(data.unresolvableCnpjs || 0) > 0) {
                 msg += ` ${data.unresolvableCnpjs} CNPJ(s) sem categoria definida (intermediário ou CNAE genérico) — concluído, não precisa clicar de novo.`;
             }
-            setStatus(msg, false);
+            if (data.truncated || data.partial) {
+                msg += ' Atenção: resultado parcial/truncado — clique novamente para continuar.';
+            }
+            setStatus(msg, Boolean(data.truncated || data.partial));
 
-            if (Number(data.updatedCount || 0) > 0 && typeof window.loadProfileData === 'function') {
-                await window.loadProfileData();
-            } else if (Number(data.updatedCount || 0) > 0 && typeof window.renderAll === 'function') {
-                window.renderAll({ isMonthSwitch: false });
+            if (Number(data.updatedCount || 0) > 0 && typeof win.loadProfileData === 'function') {
+                await win.loadProfileData();
+            } else if (Number(data.updatedCount || 0) > 0 && typeof win.renderAll === 'function') {
+                win.renderAll({ isMonthSwitch: false });
             }
         } catch (err) {
             setStatus(err?.message || 'Erro ao categorizar por CNPJ.', true);
@@ -505,9 +759,20 @@
         }
     }
 
-    window.setCashflowOverviewMode = setCashflowOverviewMode;
-    window.toggleCashflowExpandCards = toggleCashflowExpandCards;
-    window.runRetroactiveCnpjCategorization = runRetroactiveCnpjCategorization;
-    window.highlightCashflowSlice = highlightCashflowSlice;
-    window.renderHomeCashflowOverview = renderHomeCashflowOverview;
-})();
+    win.setCashflowOverviewMode = setCashflowOverviewMode;
+    win.toggleCashflowExpandCards = toggleCashflowExpandCards;
+    win.setCashflowExpandCards = setCashflowExpandCards;
+    win.runRetroactiveCnpjCategorization = runRetroactiveCnpjCategorization;
+    win.highlightCashflowSlice = highlightCashflowSlice;
+    win.renderHomeCashflowOverview = renderHomeCashflowOverview;
+
+    return {
+        buildCashflowAnalysisItems,
+        renderHomeCashflowOverview,
+        setCashflowOverviewMode,
+        toggleCashflowExpandCards,
+        setCashflowExpandCards,
+        highlightCashflowSlice,
+        runRetroactiveCnpjCategorization
+    };
+}));

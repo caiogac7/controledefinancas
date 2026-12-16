@@ -44,3 +44,52 @@ test('computeDailySummaryForUser calcula contas hoje, amanhã (com virada de mê
     assert.equal(res.budgets_summary_json[0].alertLevel, 'warning');
     assert.equal(res.projected_balance, 850); // 1500 - 700 - 150 + 200
 });
+
+test('computeDailySummaryForUser rejeita data de referência impossível (P2)', () => {
+    assert.equal(dailySummary.isValidDateISO('2026-02-30'), false);
+    assert.equal(dailySummary.isValidDateISO('2024-02-29'), true);
+    const res = dailySummary.computeDailySummaryForUser({
+        userId: 'u1', referenceDate: '2026-02-30', transactions: [], banks: [], budgets: []
+    });
+    assert.notEqual(res.summary_date, '2026-02-30');
+    assert.equal(dailySummary.isValidDateISO(res.summary_date), true);
+});
+
+test('handler daily-summary pagina e devolve erro genérico com requestId (S12/N9)', async () => {
+    const prevEnv = { ...process.env };
+    process.env.CRON_SECRET = 'cron-segredo-teste';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-key';
+    const origFetch = global.fetch;
+    const seenUrls = [];
+    global.fetch = async (url) => {
+        const u = String(url);
+        seenUrls.push(u);
+        if (u.includes('/profiles')) {
+            return { ok: true, status: 200, text: async () => JSON.stringify([{ id: 'user-1' }]) };
+        }
+        return { ok: true, status: 200, text: async () => '[]' };
+    };
+    const res = {
+        statusCode: 200, headers: {}, body: null,
+        setHeader(k, v) { this.headers[k] = v; },
+        status(c) { this.statusCode = c; return this; },
+        json(o) { this.body = o; return this; }
+    };
+    try {
+        await dailySummary({ method: 'GET', headers: { authorization: 'Bearer cron-segredo-teste' } }, res);
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.processedUsers, 1);
+        assert.ok(res.body.requestId);
+        assert.ok(seenUrls.every(u => u.includes('order=id.asc') && u.includes('limit=1000') || u.includes('daily_summaries')));
+
+        global.fetch = async () => ({ ok: false, status: 500, text: async () => 'detalhe interno do supabase' });
+        const resErr = { ...res, statusCode: 200, body: null, headers: {} };
+        await dailySummary({ method: 'GET', headers: { authorization: 'Bearer cron-segredo-teste' } }, resErr);
+        assert.equal(resErr.statusCode, 502);
+        assert.ok(!JSON.stringify(resErr.body).includes('detalhe interno'));
+        assert.ok(resErr.body.requestId);
+    } finally {
+        global.fetch = origFetch;
+        process.env = prevEnv;
+    }
+});

@@ -1,4 +1,4 @@
-const { timingSafeCompare } = require('./_security');
+const { timingSafeCompare, getRequestId, sendGenericError } = require('./_security');
 const FinanCore = require('../js/finance-core.js');
 const FinanBudgets = require('../js/budgets.js');
 
@@ -17,9 +17,17 @@ function getSaoPauloTodayISO() {
     }).format(new Date());
 }
 
+function isValidDateISO(value) {
+    const m = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return false;
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 function addOneDayISO(dateIso) {
     const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) return getSaoPauloTodayISO();
+    if (!m || !isValidDateISO(dateIso)) return getSaoPauloTodayISO();
     const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1));
     return dt.toISOString().slice(0, 10);
 }
@@ -27,7 +35,7 @@ function addOneDayISO(dateIso) {
 function verifyCronSecret(req, expectedSecret = process.env.CRON_SECRET) {
     const secret = String(expectedSecret || '').trim();
     if (!secret) {
-        return { ok: false, status: 500, error: 'CRON_SECRET não configurado no servidor.' };
+        return { ok: false, status: 500, error: 'Configuração do servidor incompleta.' };
     }
 
     const authHdr = String(req?.headers?.authorization || '').trim();
@@ -52,7 +60,7 @@ function computeDailySummaryForUser({
     banks = [],
     budgets = []
 } = {}) {
-    const todayIso = /^\d{4}-\d{2}-\d{2}$/.test(String(referenceDate || ''))
+    const todayIso = isValidDateISO(referenceDate)
         ? String(referenceDate)
         : getSaoPauloTodayISO();
     const tomorrowIso = addOneDayISO(todayIso);
@@ -89,6 +97,7 @@ function computeDailySummaryForUser({
             currentMonthExpensesForBudgets.push(t);
         }
 
+        if (!Number.isFinite(Number(t.amount ?? 0)) && !isBill) continue;
         let pend = 0;
         let settled = false;
         if (isBill) {
@@ -157,11 +166,23 @@ function computeDailySummaryForUser({
     };
 }
 
-async function supabaseServiceFetch(pathWithQuery, { method = 'GET', body, prefer } = {}) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function supabaseServiceFetch(pathWithQuery, { method = 'GET', body, prefer, range } = {}) {
     const supabaseUrl = String(process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
     const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     if (!serviceKey) {
-        throw new Error('SUPABASE_SERVICE_ROLE_KEY não configurada no servidor.');
+        const err = new Error('Configuração do servidor incompleta.');
+        err.statusCode = 500;
+        throw err;
     }
 
     const headers = {
@@ -170,37 +191,58 @@ async function supabaseServiceFetch(pathWithQuery, { method = 'GET', body, prefe
         'Content-Type': 'application/json'
     };
     if (prefer) headers['Prefer'] = prefer;
+    if (range) headers['Range'] = range;
 
-    const resp = await fetch(`${supabaseUrl}/rest/v1/${pathWithQuery}`, {
+    const resp = await fetchWithTimeout(`${supabaseUrl}/rest/v1/${pathWithQuery}`, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined
     });
     if (!resp.ok) {
-        const text = await resp.text().catch(() => '');
-        throw new Error(`Supabase REST ${resp.status}: ${text.slice(0, 200)}`);
+        // S12: sem corpo da resposta no erro/log (pode conter dados).
+        const err = new Error('supabase_rest_failed');
+        err.status = resp.status;
+        err.statusCode = 502;
+        throw err;
     }
     const raw = await resp.text();
     return raw ? JSON.parse(raw) : [];
 }
 
+// Paginação estável (N9): PostgREST corta em 1.000 linhas sem avisar.
+const PAGE_SIZE = 1000;
+async function supabaseServiceFetchAll(pathWithQuery, order = 'id.asc') {
+    const separator = pathWithQuery.includes('?') ? '&' : '?';
+    const all = [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+        const page = await supabaseServiceFetch(
+            `${pathWithQuery}${separator}order=${order}&limit=${PAGE_SIZE}&offset=${offset}`
+        );
+        const rows = Array.isArray(page) ? page : [];
+        all.push(...rows);
+        if (rows.length < PAGE_SIZE) break;
+    }
+    return all;
+}
+
 async function handler(req, res) {
+    const requestId = getRequestId(req, res);
     if (req.method !== 'GET' && req.method !== 'POST') {
-        return res.status(405).json({ ok: false, error: 'Método não permitido.' });
+        return res.status(405).json({ ok: false, error: 'Método não permitido.', requestId });
     }
 
     const auth = verifyCronSecret(req);
     if (!auth.ok) {
-        return res.status(auth.status).json({ ok: false, error: auth.error });
+        return res.status(auth.status).json({ ok: false, error: auth.status === 500 ? 'Cron não configurado no servidor.' : 'Não autorizado.', requestId });
     }
 
     try {
         const todayIso = getSaoPauloTodayISO();
         const [profiles, allBanks, allTxs, allBudgets] = await Promise.all([
-            supabaseServiceFetch('profiles?select=id'),
-            supabaseServiceFetch('banks?select=id,user_id,name,type,initial_balance,initial_balance_date,include_in_total'),
-            supabaseServiceFetch('transactions?select=id,user_id,month,day,type,description,amount,category,paid,bank_id,is_consolidated_bill,total_amount,paid_amount,pending_amount,bill_status,fitid'),
-            supabaseServiceFetch('category_budgets?select=id,user_id,category_name,monthly_limit,alert_threshold_pct')
+            supabaseServiceFetchAll('profiles?select=id'),
+            supabaseServiceFetchAll('banks?select=id,user_id,name,type,initial_balance,initial_balance_date,include_in_total', 'id.asc,user_id.asc'),
+            supabaseServiceFetchAll('transactions?select=id,user_id,month,day,type,description,amount,category,paid,bank_id,is_consolidated_bill,total_amount,paid_amount,pending_amount,bill_status,fitid', 'id.asc,user_id.asc'),
+            supabaseServiceFetchAll('category_budgets?select=id,user_id,category_name,monthly_limit,alert_threshold_pct', 'id.asc,user_id.asc')
         ]);
 
         const rowsToUpsert = [];
@@ -253,10 +295,17 @@ async function handler(req, res) {
         return res.status(200).json({
             ok: true,
             summaryDate: todayIso,
-            processedUsers: rowsToUpsert.length
+            processedUsers: rowsToUpsert.length,
+            requestId
         });
     } catch (err) {
-        return res.status(500).json({ ok: false, error: err?.message || 'Erro ao gerar resumo diário.' });
+        return sendGenericError(res, {
+            status: err?.statusCode || 500,
+            message: 'Erro ao gerar resumo diário.',
+            requestId,
+            event: 'daily_summary_failed',
+            error: err
+        });
     }
 }
 
@@ -264,3 +313,5 @@ module.exports = handler;
 module.exports.verifyCronSecret = verifyCronSecret;
 module.exports.computeDailySummaryForUser = computeDailySummaryForUser;
 module.exports.addOneDayISO = addOneDayISO;
+module.exports.isValidDateISO = isValidDateISO;
+module.exports.supabaseServiceFetchAll = supabaseServiceFetchAll;

@@ -13,7 +13,117 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
 
-    const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+    // Dinheiro em centavos inteiros (P2): arredondamento simétrico p/ negativos
+    // (round2(-1.005) === -1.01; a fórmula antiga com +EPSILON era assimétrica).
+    const toCents = (n) => {
+        const v = Number(n || 0);
+        if (!Number.isFinite(v)) return 0;
+        const cents = Math.round((Math.abs(v) + 1e-9) * 100);
+        return v < 0 ? -cents : cents;
+    };
+    const fromCents = (c) => (Math.round(Number(c || 0)) || 0) / 100;
+    const round2 = (n) => fromCents(toCents(n));
+
+    function shiftMonthKey(monthKey, deltaMonths) {
+        const m = String(monthKey || '').match(/^(\d{4})-(\d{2})/);
+        if (!m) return '';
+        const total = Number(m[1]) * 12 + (Number(m[2]) - 1) + Math.trunc(Number(deltaMonths || 0));
+        const y = Math.floor(total / 12);
+        const mm = String((total % 12) + 1).padStart(2, '0');
+        return `${y}-${mm}`;
+    }
+
+    function isCreditBankObject(b) {
+        if (!b) return false;
+        const type = String(b.type || '').toUpperCase();
+        return type === 'CREDIT' || b.type === 'Cartão de Crédito' || b.isCreditCard === true ||
+            b.accountType === 'CREDIT' || String(b.id || '').startsWith('card_');
+    }
+
+    // F3: escopo único de contas incluídas (mesma regra de isBankIncludedInTotal do app.js).
+    // Retorna Set de ids de contas de caixa incluídas; cartão nunca entra (fatura é obrigação
+    // de caixa e é tratada à parte em isTxInAccountScope).
+    function resolveIncludedBankIds(banks = [], options = {}) {
+        if (options.activeBankIds != null) {
+            const raw = options.activeBankIds instanceof Set ? Array.from(options.activeBankIds) : options.activeBankIds;
+            return new Set((Array.isArray(raw) ? raw : []).map(id => String(id)));
+        }
+        const list = Array.isArray(banks) ? banks : (Array.isArray(options.banks) ? options.banks : []);
+        const ids = new Set();
+        let sawGeral = false;
+        list.forEach(b => {
+            if (!b || b.id == null) return;
+            const id = String(b.id);
+            if (id === 'bank_geral') sawGeral = true;
+            if (isCreditBankObject(b)) return;
+            let included;
+            if (typeof b.includeInTotal === 'boolean') included = b.includeInTotal;
+            else if (typeof b.include_in_total === 'boolean') included = b.include_in_total;
+            else included = b.type !== 'Poupança / Reserva';
+            if (included) ids.add(id);
+        });
+        // Carteira manual padrão: se não está na lista, continua incluída (compat.);
+        // se está na lista com includeInTotal=false, o flag manda (F3).
+        if (list.length > 0 && !sawGeral && options.includeGeralWhenAbsent !== false) ids.add('bank_geral');
+        (Array.isArray(options.excludedBankIds) ? options.excludedBankIds : []).forEach(id => ids.delete(String(id)));
+        return ids;
+    }
+
+    // scope: { activeIds: Set|null, excludedIds: Set } — activeIds null = sem filtro.
+    function resolveAccountScope(options = {}) {
+        const excludedIds = new Set((Array.isArray(options.excludedBankIds) ? options.excludedBankIds : []).map(String));
+        if (options.activeBankIds != null) {
+            return { activeIds: resolveIncludedBankIds([], options), excludedIds, explicit: true };
+        }
+        if (Array.isArray(options.banks) && options.banks.length > 0) {
+            return { activeIds: resolveIncludedBankIds(options.banks, options), excludedIds, explicit: false };
+        }
+        return { activeIds: null, excludedIds, explicit: false };
+    }
+
+    function isConsolidatedBillTx(t) {
+        return Boolean(t && (t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_') ||
+            String(t.tx_group || t.txGroup || '') === 'CONSOLIDATED_BILL'));
+    }
+
+    // Fatura consolidada conta mesmo com bankId de cartão (é paga pela conta de caixa);
+    // só sai do escopo se o cartão/fatura estiver explicitamente em excludedBankIds.
+    function isTxInAccountScope(t, scope) {
+        if (!t) return false;
+        const s = scope && (scope.activeIds !== undefined || scope.excludedIds) ? scope : resolveAccountScope(scope || {});
+        const bankStr = String(t.bankId || t.bank_id || 'bank_geral');
+        const cardStr = String(t.cardId || t.card_id || '');
+        if (s.excludedIds.has(bankStr) || (cardStr && s.excludedIds.has(cardStr))) return false;
+        if (!s.activeIds) return true;
+        if (isConsolidatedBillTx(t)) return true;
+        return s.activeIds.has(bankStr);
+    }
+
+    // Total/pago/pendente de fatura em centavos, com a tolerância histórica de R$ 0,05
+    // de resíduo após pagamento. pending_amount inválido (negativo/NaN) é recalculado.
+    function getConsolidatedBillAmounts(t) {
+        const totalC = Math.max(0, toCents(t?.total_amount ?? t?.invoiceTotal ?? t?.amount ?? 0));
+        let paidC = toCents(t?.paid_amount ?? t?.paidAmount ?? (t?.paid ? fromCents(totalC) : 0));
+        paidC = Math.min(totalC, Math.max(0, paidC));
+        const rawPending = t?.pending_amount ?? t?.pendingAmount;
+        let pendingC = (rawPending != null && Number.isFinite(Number(rawPending)) && Number(rawPending) >= 0)
+            ? toCents(rawPending)
+            : totalC - paidC;
+        pendingC = Math.max(0, Math.min(totalC, pendingC));
+        if (paidC > 0 && pendingC <= 5) { pendingC = 0; paidC = totalC; }
+        return { total: fromCents(totalC), paid: fromCents(paidC), pending: fromCents(pendingC) };
+    }
+
+    function isSyntheticTx(t) {
+        return Boolean(t && (t.isSyntheticGapFill || t.is_synthetic_gap_fill ||
+            String(t.id || '').startsWith('syn_') || String(t.fitid || '').startsWith('pluggy_syn_')));
+    }
+
+    function isBalanceControlTx(t) {
+        return Boolean(t && (t.isInitialBalance || t.isBalanceAdjustment ||
+            t.cat === 'Saldo Inicial' || t.cat === 'Ajuste de Saldo' ||
+            t.category === 'Saldo Inicial' || t.category === 'Ajuste de Saldo'));
+    }
 
     const CATEGORY_NORMALIZATION_MAP = {
         'clothing': 'Vestuário',
@@ -234,73 +344,74 @@
      */
     function computeMonthOperationalForecast(operationalMonthTxs = [], currentRealActiveBalance = 0, options = {}) {
         const list = Array.isArray(operationalMonthTxs) ? operationalMonthTxs : [];
-        const activeBankIds = options.activeBankIds instanceof Set ? options.activeBankIds : null;
-        const onlyActiveForForecast = Boolean(activeBankIds && options.excludeIsolatedBanksFromForecast);
+        // F3: escopo único. Passar activeBankIds (Set/array) ou banks já filtra a projeção;
+        // excludeIsolatedBanksFromForecast:false é o opt-out explícito (compat. com o opt-in antigo).
+        const scope = resolveAccountScope(options);
+        const onlyActiveForForecast = Boolean(scope.activeIds && options.excludeIsolatedBanksFromForecast !== false);
 
         const incomes = [];
         const expenses = [];
-        let totalIncome = 0;
-        let receivedIncome = 0;
-        let totalExpense = 0;
-        let paidExpense = 0;
-        let activePendingIncome = 0;
-        let activePendingExpense = 0;
+        let totalIncomeC = 0, receivedIncomeC = 0, totalExpenseC = 0, paidExpenseC = 0;
+        let activeTotalIncomeC = 0, activeReceivedIncomeC = 0, activeTotalExpenseC = 0, activePaidExpenseC = 0;
+        let activePendingIncomeC = 0, activePendingExpenseC = 0;
+        let duplicatesIgnored = 0;
+        const seenFitids = new Set();
 
         for (let i = 0; i < list.length; i++) {
             const t = list[i];
             if (!t) continue;
-            const bankStr = String(t.bankId || 'bank_geral');
-            const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_'));
-            const countsInForecast = !onlyActiveForForecast || isBill || activeBankIds.has(bankStr);
+            const fit = String(t.fitid || '').trim();
+            if (fit) {
+                if (seenFitids.has(fit)) { duplicatesIgnored += 1; continue; }
+                seenFitids.add(fit);
+            }
+            const countsInForecast = !onlyActiveForForecast || isTxInAccountScope(t, scope);
 
             if (t.type === 'income') {
                 incomes.push(t);
-                const amt = Number(t.amount || 0);
-                totalIncome += amt;
+                const amtC = toCents(t.amount);
+                totalIncomeC += amtC;
+                if (countsInForecast) activeTotalIncomeC += amtC;
                 if (t.paid) {
-                    receivedIncome += amt;
+                    receivedIncomeC += amtC;
+                    if (countsInForecast) activeReceivedIncomeC += amtC;
                 } else if (countsInForecast) {
-                    activePendingIncome += amt;
+                    activePendingIncomeC += amtC;
                 }
             } else {
                 expenses.push(t);
-                if (t.isConsolidatedBill) {
-                    const bTot = Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0);
-                    let bPaid = Math.min(bTot, Math.max(0, Number(t.paid_amount ?? t.paidAmount ?? (t.paid ? bTot : 0))));
-                    let bPend = Math.max(0, Number(t.pending_amount ?? t.pendingAmount ?? (bTot - bPaid)));
-                    // Tolerância de arredondamento de até R$ 0,05 quando há pagamento registrado
-                    if (bPaid > 0 && bPend <= 0.05) {
-                        bPend = 0;
-                        bPaid = bTot;
-                    }
-                    totalExpense += bTot;
-                    paidExpense += bPaid;
-                    if (countsInForecast) activePendingExpense += bPend;
+                let totC, paidC, pendC;
+                if (isConsolidatedBillTx(t)) {
+                    const bill = getConsolidatedBillAmounts(t);
+                    totC = toCents(bill.total); paidC = toCents(bill.paid); pendC = toCents(bill.pending);
                 } else {
-                    const amt = Number(t.amount || 0);
-                    totalExpense += amt;
-                    if (t.paid) {
-                        paidExpense += amt;
-                    } else if (countsInForecast) {
-                        activePendingExpense += amt;
-                    }
+                    totC = toCents(t.amount);
+                    paidC = t.paid ? totC : 0;
+                    pendC = t.paid ? 0 : totC;
+                }
+                totalExpenseC += totC;
+                paidExpenseC += paidC;
+                if (countsInForecast) {
+                    activeTotalExpenseC += totC;
+                    activePaidExpenseC += paidC;
+                    activePendingExpenseC += pendC;
                 }
             }
         }
 
-        const totalIncomeFixed = round2(totalIncome);
-        const receivedIncomeFixed = round2(receivedIncome);
-        const pendingIncome = round2(Math.max(0, totalIncomeFixed - receivedIncomeFixed));
-        const totalExpenseFixed = round2(totalExpense);
-        const paidExpenseFixed = round2(paidExpense);
-        const pendingExpense = round2(Math.max(0, totalExpenseFixed - paidExpenseFixed));
+        const totalIncomeFixed = fromCents(totalIncomeC);
+        const receivedIncomeFixed = fromCents(receivedIncomeC);
+        const pendingIncome = fromCents(Math.max(0, totalIncomeC - receivedIncomeC));
+        const totalExpenseFixed = fromCents(totalExpenseC);
+        const paidExpenseFixed = fromCents(paidExpenseC);
+        const pendingExpense = fromCents(Math.max(0, totalExpenseC - paidExpenseC));
         const paidPct = totalExpenseFixed > 0
             ? Math.round((paidExpenseFixed / totalExpenseFixed) * 100)
             : (paidExpenseFixed === 0 && receivedIncomeFixed > 0 ? 100 : 0);
 
         const realActiveBal = round2(currentRealActiveBalance);
-        const forecastPendingNet = round2(activePendingIncome - activePendingExpense);
-        const projectedEndOfMonthBalance = round2(realActiveBal + forecastPendingNet);
+        const forecastPendingNet = fromCents(activePendingIncomeC - activePendingExpenseC);
+        const projectedEndOfMonthBalance = fromCents(toCents(realActiveBal) + activePendingIncomeC - activePendingExpenseC);
 
         return {
             incomes,
@@ -313,7 +424,17 @@
             pendingExpense,
             paidPct,
             currentRealActiveBalance: realActiveBal,
-            projectedEndOfMonthBalance
+            projectedEndOfMonthBalance,
+            // F3: mesmos totais restritos ao escopo de contas incluídas (== totais gerais sem escopo).
+            // A UI deve exibir estes quando passar activeBankIds/banks, p/ fechar com o saldo.
+            activeTotalIncome: fromCents(activeTotalIncomeC),
+            activeReceivedIncome: fromCents(activeReceivedIncomeC),
+            activePendingIncome: fromCents(activePendingIncomeC),
+            activeTotalExpense: fromCents(activeTotalExpenseC),
+            activePaidExpense: fromCents(activePaidExpenseC),
+            activePendingExpense: fromCents(activePendingExpenseC),
+            forecastPendingNet,
+            duplicatesIgnored
         };
     }
 
@@ -791,20 +912,14 @@
         else if (mKey > refMonth) cutoffDay = 0;
 
         const creditIds = new Set();
-        const activeCashIds = new Set();
-        bankList.forEach(b => {
-            if (!b) return;
-            const idStr = String(b.id);
-            const isCredit = String(b.type || '').toUpperCase() === 'CREDIT' || idStr.startsWith('card_');
-            if (isCredit) {
-                creditIds.add(idStr);
-                return;
-            }
-            const included = b.includeInTotal !== false && b.include_in_total !== false;
-            if (included) activeCashIds.add(idStr);
-        });
-
-        const hasCashFilter = activeCashIds.size > 0;
+        bankList.forEach(b => { if (b && isCreditBankObject(b)) creditIds.add(String(b.id)); });
+        // F3: mesmo escopo do saldo/forecast. bank_geral só passa se incluído
+        // (ou ausente da lista, compat.); lista só com excluídos filtra tudo.
+        const scope = resolveAccountScope(Object.assign({}, options, {
+            banks: Array.isArray(options.banks) && options.banks.length > 0 ? options.banks : bankList
+        }));
+        const activeCashIds = scope.activeIds || new Set();
+        const hasCashFilter = Boolean(scope.activeIds);
         let carryIn = 0;
         const dailyInitialDelta = new Array(daysInMonth + 1).fill(0);
 
@@ -826,29 +941,34 @@
         const realizedDelta = new Array(daysInMonth + 1).fill(0);
         const projectedDelta = new Array(daysInMonth + 1).fill(0);
 
+        const seenFitids = new Set();
         for (let i = 0; i < list.length; i++) {
             const t = list[i];
             if (!t || !t.month) continue;
-            const txMonth = String(t.month);
-            const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_'));
+            const fit = String(t.fitid || '').trim();
+            if (fit) {
+                if (seenFitids.has(fit)) continue;
+                seenFitids.add(fit);
+            }
+            const txMonth = String(t.month).slice(0, 7);
+            const isBill = isConsolidatedBillTx(t);
             const bankStr = String(t.bankId || t.bank_id || 'bank_geral');
-
+            const txGroup = String(t.tx_group || t.txGroup || '');
+            if (txGroup === 'BILL_PAYMENT') continue;
             // Ignora compras individuais em cartão de crédito (não duplicar com a fatura consolidada)
-            if (!isBill && creditIds.has(bankStr)) continue;
-            // Se não for fatura, respeita o filtro das contas ativas
-            if (!isBill && hasCashFilter && bankStr !== 'bank_geral' && !activeCashIds.has(bankStr)) continue;
+            if (!isBill && (creditIds.has(bankStr) || bankStr.startsWith('card_') || t.isCreditCardTx ||
+                t.accountType === 'CREDIT' || txGroup === 'CARD_EXPENSE' || txGroup === 'CARD_REFUND')) continue;
+            // F3: fatura conta (obrigação de caixa), salvo excludedBankIds; resto pelo escopo.
+            if (hasCashFilter && !isTxInAccountScope(t, scope)) continue;
+            if (!hasCashFilter && scope.excludedIds.size > 0 && !isTxInAccountScope(t, scope)) continue;
 
             const isIncome = t.type === 'income';
             const sign = isIncome ? 1 : -1;
 
             if (isBill) {
-                const tot = Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0);
-                let paid = Math.min(tot, Math.max(0, Number(t.paid_amount ?? t.paidAmount ?? (t.paid ? tot : 0))));
-                let pend = Math.max(0, Number(t.pending_amount ?? t.pendingAmount ?? (tot - paid)));
-                if (paid > 0 && pend <= 0.05) {
-                    pend = 0;
-                    paid = tot;
-                }
+                const bill = getConsolidatedBillAmounts(t);
+                const paid = bill.paid;
+                const pend = bill.pending;
                 if (txMonth < mKey) {
                     if (paid > 0) carryIn += sign * paid;
                     if (pend > 0 && txMonth >= refMonth) carryIn += sign * pend;
@@ -862,7 +982,7 @@
                 continue;
             }
 
-            const amt = Math.max(0, Number(t.amount || 0));
+            const amt = round2(t.amount); // sinal preservado: despesa negativa = estorno
             const isPaid = Boolean(t.paid);
 
             if (txMonth < mKey) {
@@ -939,6 +1059,328 @@
         };
     }
 
+    // ---------------------------------------------------------------------
+    // N4/N5/F1: motor único de acumulado mensal + eventos programados.
+    // ---------------------------------------------------------------------
+    const SCHEDULED_EVENT_TYPES = {
+        vacation: { direction: 'income', keywords: ['ferias', 'férias', 'terco de ferias', '1/3'] },
+        ferias: { direction: 'income', keywords: ['ferias', 'férias'] },
+        thirteenth: { direction: 'income', keywords: ['13º', '13o salario', '13 salario', 'decimo terceiro', 'décimo terceiro'] },
+        decimo_terceiro: { direction: 'income', keywords: ['13º', '13o salario', '13 salario', 'decimo terceiro', 'décimo terceiro'] },
+        pis: { direction: 'income', keywords: ['pis', 'pasep', 'abono salarial'] },
+        fgts: { direction: 'income', keywords: ['fgts', 'saque aniversario', 'saque-aniversário'] },
+        // Salário reduzido = redução de receita (amount positivo = quanto cai a receita).
+        reduced_salary: { direction: 'income_reduction', keywords: ['salario reduzido', 'salário reduzido'] },
+        salario_reduzido: { direction: 'income_reduction', keywords: ['salario reduzido', 'salário reduzido'] },
+        bonus: { direction: 'income', keywords: ['bonus', 'bônus', 'bonificacao', 'bonificação'] },
+        custom: { direction: 'income', keywords: [] }
+    };
+
+    function normalizeEventType(raw) {
+        return String(raw || 'custom').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    }
+
+    function normalizeScheduledEvent(ev) {
+        if (!ev || typeof ev !== 'object') return null;
+        const type = normalizeEventType(ev.type || ev.kind);
+        const monthKey = String(ev.monthKey || ev.month || '').slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(monthKey)) return null;
+        const spec = SCHEDULED_EVENT_TYPES[type] || SCHEDULED_EVENT_TYPES.custom;
+        let direction = String(ev.direction || '').toLowerCase();
+        if (!['income', 'expense', 'income_reduction'].includes(direction)) direction = spec.direction;
+        const rawAmount = ev.estimatedAmount ?? ev.amount ?? ev.value ?? 0;
+        const recurrenceRaw = ev.recurrence ?? (ev.annual || ev.recurringAnnual ? 'annual' : null);
+        const recurrence = (recurrenceRaw === 'annual' || recurrenceRaw === 'yearly' ||
+            (recurrenceRaw && typeof recurrenceRaw === 'object' && /annual|yearly/.test(String(recurrenceRaw.freq || recurrenceRaw.frequency || ''))))
+            ? 'annual' : null;
+        const untilMonth = String((recurrenceRaw && typeof recurrenceRaw === 'object' ? (recurrenceRaw.untilMonth || recurrenceRaw.until) : ev.untilMonth) || '').slice(0, 7);
+        return {
+            id: ev.id != null ? String(ev.id) : null,
+            type,
+            monthKey,
+            // amount sempre magnitude positiva; o sinal vem de direction.
+            amount: fromCents(Math.abs(toCents(rawAmount))),
+            direction,
+            day: Math.max(1, Math.min(31, Math.trunc(Number(ev.day) || 0) || 0)) || null,
+            label: String(ev.label || ev.desc || ev.description || type),
+            estimated: ev.estimated !== false,
+            recurrence,
+            untilMonth: /^\d{4}-\d{2}$/.test(untilMonth) ? untilMonth : null,
+            match: (ev.match && typeof ev.match === 'object') ? ev.match : null,
+            keywords: spec.keywords
+        };
+    }
+
+    // Expande eventos (com recorrência anual) nas ocorrências dentro da janela.
+    // Idempotente: mesmo id+mês (ou mesmo tipo+mês+valor+rótulo sem id) entra uma vez.
+    function expandScheduledEvents(events = [], startMonth = '', monthCount = 13) {
+        const start = String(startMonth || '').slice(0, 7);
+        const count = Math.max(1, Math.min(60, Math.trunc(Number(monthCount) || 13)));
+        const end = shiftMonthKey(start, count - 1);
+        const out = [];
+        const seen = new Set();
+        (Array.isArray(events) ? events : []).forEach(raw => {
+            const ev = normalizeScheduledEvent(raw);
+            if (!ev || ev.amount <= 0) return;
+            const occurrences = [];
+            if (ev.recurrence === 'annual') {
+                let mk = ev.monthKey;
+                while (mk < start) mk = shiftMonthKey(mk, 12);
+                while (mk <= end && (!ev.untilMonth || mk <= ev.untilMonth)) {
+                    occurrences.push(mk);
+                    mk = shiftMonthKey(mk, 12);
+                }
+            } else if (ev.monthKey >= start && ev.monthKey <= end) {
+                occurrences.push(ev.monthKey);
+            }
+            occurrences.forEach(mk => {
+                const key = ev.id ? `id:${ev.id}|${mk}` : `${ev.type}|${mk}|${toCents(ev.amount)}|${ev.label.toLowerCase()}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                out.push(Object.assign({}, ev, { monthKey: mk, occurrenceKey: key }));
+            });
+        });
+        return out.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+    }
+
+    function eventMatchesRealTx(ev, t) {
+        if (!t || isBalanceControlTx(t) || isSyntheticTx(t)) return false;
+        if (String(t.month || t.cycleMonth || '').slice(0, 7) !== ev.monthKey) return false;
+        if (ev.id && (String(t.scheduledEventId || t.eventId || '') === ev.id)) return true;
+        if (normalizeEventType(t.eventType || t.scheduledEventType) === ev.type && (t.eventType || t.scheduledEventType)) return true;
+        const match = ev.match || {};
+        const desc = String(t.desc || t.description || '').toLowerCase();
+        const cat = String(t.cat || t.category || '').toLowerCase();
+        if (match.descriptionIncludes && desc.includes(String(match.descriptionIncludes).toLowerCase())) return true;
+        if (match.category && cat === String(match.category).toLowerCase()) return true;
+        if (match.fitid && String(t.fitid || '') === String(match.fitid)) return true;
+        // Palavra-chave do tipo só vale em receita (férias/13º/PIS/FGTS são entradas);
+        // salário reduzido não é detectável por palavra-chave sem marcação explícita.
+        if (ev.direction === 'income' && t.type === 'income' && ev.keywords.length > 0) {
+            const hay = `${desc} ${cat}`;
+            return ev.keywords.some(k => hay.includes(k));
+        }
+        return false;
+    }
+
+    /**
+     * Motor único de acumulado (N4). Entrada:
+     * { initialBalance, startMonth, months=13, basis='month_result'|'pending_cash',
+     *   transactions=[], monthly={ 'YYYY-MM':{income,expense} }|[{monthKey,income,expense}],
+     *   events=[] (N5), banks|activeBankIds|excludedBankIds (F3),
+     *   variableExpenseEstimate (F1: número ou {monthKey:valor}, despesa estimada/mês) }
+     * basis month_result: resultado = receita total - despesa total do mês (fatura pelo total);
+     *   initialBalance = saldo no início de startMonth.
+     * basis pending_cash: resultado = pendências (fatura pelo pendente, pagos fora);
+     *   initialBalance = saldo atual; serve p/ mês corrente -> próximos sem pular meses.
+     * Invariância: accumulated[i] = initialBalance + soma(result[0..i]) em centavos.
+     */
+    function computeMonthlyProjection(input = {}) {
+        const opts = (input && typeof input === 'object') ? input : {};
+        const startMonth = String(opts.startMonth || opts.monthKey || opts.fromMonth || '').slice(0, 7);
+        const monthCount = Math.max(1, Math.min(60, Math.trunc(Number(opts.months ?? opts.monthCount ?? 13)) || 13));
+        const basis = opts.basis === 'pending_cash' ? 'pending_cash' : 'month_result';
+        const initialC = toCents(opts.initialBalance ?? opts.startingBalance ?? opts.currentBalance ?? 0);
+        const scope = resolveAccountScope(opts);
+        const txs = Array.isArray(opts.transactions) ? opts.transactions : [];
+
+        const buckets = new Map();
+        for (let i = 0; i < monthCount; i++) {
+            const mk = shiftMonthKey(startMonth, i);
+            buckets.set(mk, {
+                monthKey: mk, incomeC: 0, expenseC: 0, paidIncomeC: 0, paidExpenseC: 0,
+                pendingIncomeC: 0, pendingExpenseC: 0, eventIncomeC: 0, eventExpenseC: 0,
+                estimatedIncomeC: 0, estimatedExpenseC: 0, daily: [], eventsApplied: [], eventsSkipped: []
+            });
+        }
+        const bucketOf = (mk) => buckets.get(String(mk || '').slice(0, 7)) || null;
+
+        // Faturas por cartão+mês: compra individual/manual de cartão não duplica com a fatura.
+        const billCardMonths = new Set();
+        const cardAliases = (t) => [t.bankId, t.bank_id, t.cardId, t.card_id]
+            .filter(Boolean).map(v => String(v).replace(/^card_/, '').replace(/^bank_pluggy_/, '').replace(/^bank_/, ''));
+        txs.forEach(t => {
+            if (t && isConsolidatedBillTx(t)) {
+                const mk = String(t.month || '').slice(0, 7);
+                cardAliases(t).forEach(a => billCardMonths.add(`${mk}|${a}`));
+            }
+        });
+        const hasBillFor = (t, mk) => cardAliases(t).some(a => billCardMonths.has(`${mk}|${a}`));
+
+        const seenFitids = new Set();
+        const seenIds = new Set();
+        let duplicatesIgnored = 0;
+        const realTxsByMonth = new Map();
+
+        txs.forEach(t => {
+            if (!t || isBalanceControlTx(t)) return;
+            const mk = String(t.month || t.cycleMonth || '').slice(0, 7);
+            const bucket = bucketOf(mk);
+            if (!bucket) return;
+            if (!isTxInAccountScope(t, scope)) return;
+            const fit = String(t.fitid || '').trim();
+            if (fit) {
+                if (seenFitids.has(fit)) { duplicatesIgnored += 1; return; }
+                seenFitids.add(fit);
+            } else if (t.id != null && String(t.id) !== '') {
+                const idKey = `${t._ownerId || ''}|${String(t.id)}`;
+                if (seenIds.has(idKey)) { duplicatesIgnored += 1; return; }
+                seenIds.add(idKey);
+            }
+            if (!realTxsByMonth.has(mk)) realTxsByMonth.set(mk, []);
+            realTxsByMonth.get(mk).push(t);
+
+            const txGroup = String(t.tx_group || t.txGroup || '');
+            const isBill = isConsolidatedBillTx(t);
+            const isCardItem = !isBill && (t.isCreditCardTx || t.accountType === 'CREDIT' ||
+                txGroup === 'CARD_EXPENSE' || txGroup === 'CARD_REFUND' ||
+                (t.cardId || t.card_id));
+            if (isCardItem && hasBillFor(t, mk)) return; // fatura já representa
+            if (txGroup === 'BILL_PAYMENT') return; // pagamento de fatura não é despesa nova
+
+            const day = Math.max(1, Math.min(31, Math.trunc(Number(t.day) || 1)));
+            const synthetic = isSyntheticTx(t);
+            let incomeC = 0, expenseC = 0, paidIncomeC = 0, paidExpenseC = 0, pendIncomeC = 0, pendExpenseC = 0;
+            if (isBill) {
+                const bill = getConsolidatedBillAmounts(t);
+                expenseC = toCents(bill.total); paidExpenseC = toCents(bill.paid); pendExpenseC = toCents(bill.pending);
+            } else if (txGroup === 'CARD_REFUND' || (isCardItem && t.type === 'income')) {
+                expenseC = -Math.abs(toCents(t.amount)); // estorno abate despesa
+                paidExpenseC = expenseC;
+            } else if (t.type === 'income') {
+                incomeC = toCents(t.amount);
+                if (t.paid) paidIncomeC = incomeC; else pendIncomeC = incomeC;
+            } else {
+                expenseC = toCents(t.amount);
+                if (t.paid) paidExpenseC = expenseC; else pendExpenseC = expenseC;
+            }
+            bucket.incomeC += incomeC; bucket.expenseC += expenseC;
+            bucket.paidIncomeC += paidIncomeC; bucket.paidExpenseC += paidExpenseC;
+            bucket.pendingIncomeC += pendIncomeC; bucket.pendingExpenseC += pendExpenseC;
+            if (synthetic) {
+                if (incomeC > 0) bucket.estimatedIncomeC += incomeC;
+                if (expenseC > 0) bucket.estimatedExpenseC += expenseC;
+            }
+            const resultC = basis === 'pending_cash' ? (pendIncomeC - pendExpenseC) : (incomeC - expenseC);
+            if (resultC !== 0) bucket.daily.push({ day, deltaC: resultC });
+        });
+
+        // Agregados mensais diretos (sem lançamentos individuais).
+        const monthlyInput = opts.monthly || opts.monthlyTotals || null;
+        const monthlyEntries = Array.isArray(monthlyInput)
+            ? monthlyInput.map(m => [String(m.monthKey || m.month || '').slice(0, 7), m])
+            : (monthlyInput && typeof monthlyInput === 'object' ? Object.entries(monthlyInput) : []);
+        monthlyEntries.forEach(([mk, m]) => {
+            const bucket = bucketOf(mk);
+            if (!bucket || !m) return;
+            const incC = toCents(m.income ?? m.totalIncome ?? 0);
+            const expC = toCents(m.expense ?? m.totalExpense ?? 0);
+            bucket.incomeC += incC; bucket.expenseC += expC;
+            bucket.pendingIncomeC += incC; bucket.pendingExpenseC += expC;
+            if (incC - expC !== 0) bucket.daily.push({ day: 31, deltaC: incC - expC });
+        });
+
+        // F1: despesa variável estimada (cenário "lançado + variável").
+        const varEst = opts.variableExpenseEstimate ?? opts.estimatedMonthlyExpense ?? null;
+        if (varEst != null) {
+            buckets.forEach(bucket => {
+                const raw = (typeof varEst === 'object') ? (varEst[bucket.monthKey] ?? 0) : varEst;
+                const estC = Math.abs(toCents(raw));
+                if (!estC) return;
+                bucket.expenseC += estC; bucket.pendingExpenseC += estC; bucket.estimatedExpenseC += estC;
+                bucket.daily.push({ day: 31, deltaC: -estC });
+            });
+        }
+
+        // N5: eventos programados, sem duplicar lançamento real equivalente.
+        expandScheduledEvents(opts.events || opts.scheduledEvents || [], startMonth, monthCount).forEach(ev => {
+            const bucket = bucketOf(ev.monthKey);
+            if (!bucket) return;
+            const real = (realTxsByMonth.get(ev.monthKey) || []).find(t => eventMatchesRealTx(ev, t));
+            if (real) {
+                bucket.eventsSkipped.push({ id: ev.id, type: ev.type, monthKey: ev.monthKey, amount: ev.amount, reason: 'real_equivalent', matchedTxId: real.id ?? null });
+                return;
+            }
+            const amtC = toCents(ev.amount);
+            let incomeC = 0, expenseC = 0;
+            if (ev.direction === 'expense') expenseC = amtC;
+            else if (ev.direction === 'income_reduction') incomeC = -amtC;
+            else incomeC = amtC;
+            bucket.incomeC += incomeC; bucket.expenseC += expenseC;
+            bucket.pendingIncomeC += incomeC; bucket.pendingExpenseC += expenseC;
+            bucket.eventIncomeC += incomeC; bucket.eventExpenseC += expenseC;
+            if (ev.estimated) {
+                if (incomeC !== 0) bucket.estimatedIncomeC += incomeC;
+                if (expenseC !== 0) bucket.estimatedExpenseC += expenseC;
+            }
+            bucket.daily.push({ day: ev.day || 31, deltaC: incomeC - expenseC });
+            bucket.eventsApplied.push({
+                id: ev.id, type: ev.type, monthKey: ev.monthKey, amount: ev.amount,
+                direction: ev.direction, label: ev.label, estimated: ev.estimated, recurrence: ev.recurrence
+            });
+        });
+
+        let accumulatedC = initialC;
+        let totalIncomeC = 0, totalExpenseC = 0, totalResultC = 0;
+        let overallMinC = null, overallMinMonthKey = null;
+        const months = [];
+        buckets.forEach(bucket => {
+            const startingC = accumulatedC;
+            const resultC = basis === 'pending_cash'
+                ? (bucket.pendingIncomeC - bucket.pendingExpenseC)
+                : (bucket.incomeC - bucket.expenseC);
+            accumulatedC += resultC;
+            totalIncomeC += bucket.incomeC; totalExpenseC += bucket.expenseC; totalResultC += resultC;
+            // Menor saldo intra-mês: por dia; no mesmo dia despesa antes de receita (conservador).
+            let runningC = startingC, minC = startingC, minDay = 1;
+            const dailySorted = bucket.daily.slice().sort((a, b) => (a.day - b.day) || (a.deltaC - b.deltaC));
+            dailySorted.forEach(d => {
+                runningC += d.deltaC;
+                if (runningC < minC) { minC = runningC; minDay = d.day; }
+            });
+            if (accumulatedC < minC) { minC = accumulatedC; minDay = 31; }
+            if (overallMinC === null || minC < overallMinC) { overallMinC = minC; overallMinMonthKey = bucket.monthKey; }
+            months.push({
+                monthKey: bucket.monthKey,
+                income: fromCents(bucket.incomeC),
+                expense: fromCents(bucket.expenseC),
+                result: fromCents(resultC),
+                startingBalance: fromCents(startingC),
+                accumulatedBalance: fromCents(accumulatedC),
+                accumulated: fromCents(accumulatedC),
+                endingBalance: fromCents(accumulatedC),
+                minBalance: fromCents(minC),
+                minDay,
+                paidIncome: fromCents(bucket.paidIncomeC),
+                paidExpense: fromCents(bucket.paidExpenseC),
+                pendingIncome: fromCents(bucket.pendingIncomeC),
+                pendingExpense: fromCents(bucket.pendingExpenseC),
+                eventIncome: fromCents(bucket.eventIncomeC),
+                eventExpense: fromCents(bucket.eventExpenseC),
+                estimatedIncome: fromCents(bucket.estimatedIncomeC),
+                estimatedExpense: fromCents(bucket.estimatedExpenseC),
+                hasEstimate: bucket.estimatedIncomeC !== 0 || bucket.estimatedExpenseC !== 0,
+                eventsApplied: bucket.eventsApplied,
+                eventsSkipped: bucket.eventsSkipped
+            });
+        });
+
+        return {
+            startMonth,
+            monthCount,
+            basis,
+            initialBalance: fromCents(initialC),
+            finalBalance: fromCents(accumulatedC),
+            totalIncome: fromCents(totalIncomeC),
+            totalExpense: fromCents(totalExpenseC),
+            totalResult: fromCents(totalResultC),
+            minBalance: fromCents(overallMinC == null ? initialC : overallMinC),
+            minMonthKey: overallMinMonthKey,
+            duplicatesIgnored,
+            months
+        };
+    }
+
     function generateUniqueSeriesId() {
         try {
             if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -996,6 +1438,18 @@
         computeFixedExpensesSummary,
         computeCategoryBudgetProgress,
         projectDailyBalance,
+        toCents,
+        fromCents,
+        shiftMonthKey,
+        resolveIncludedBankIds,
+        resolveAccountScope,
+        isTxInAccountScope,
+        isConsolidatedBillTx,
+        getConsolidatedBillAmounts,
+        isSyntheticTx,
+        normalizeScheduledEvent,
+        expandScheduledEvents,
+        computeMonthlyProjection,
         generateUniqueSeriesId,
         isLegacySharedSeriesId,
         resolveInstallmentSeriesKey
