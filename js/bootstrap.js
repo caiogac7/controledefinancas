@@ -64,7 +64,7 @@
     }
 
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
-    const APP_CACHE_VERSION = '20261205_v50_projection_retry';
+    const APP_CACHE_VERSION = '20261216_ux1';
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
         if (lastAppVer !== APP_CACHE_VERSION) {
@@ -78,7 +78,7 @@
         }
     } catch (_) {}
 
-    // 3. Carrega os módulos na ordem determinística: ui-dialogs-tour.js -> app.js -> (cashflow-overview.js + ai-advisor.js)
+    // 3. Críticos do dashboard; consultor/orçamentos/exportação/quick-capture são lazy (ux-a11y.js, idle/clique)
     function loadAppMainAndAdvisor() {
         const script = document.createElement('script');
         script.defer = true;
@@ -94,30 +94,14 @@
             };
             document.body.appendChild(cfScript);
 
-            const aiScript = document.createElement('script');
-            aiScript.defer = true;
-            aiScript.src = `js/ai-advisor.js?v=${APP_CACHE_VERSION}`;
-            document.body.appendChild(aiScript);
 
-            const budgetsScript = document.createElement('script');
-            budgetsScript.defer = true;
-            budgetsScript.src = `js/budgets.js?v=${APP_CACHE_VERSION}`;
-            document.body.appendChild(budgetsScript);
 
-            const exportScript = document.createElement('script');
-            exportScript.defer = true;
-            exportScript.src = `js/reports-export.js?v=${APP_CACHE_VERSION}`;
-            document.body.appendChild(exportScript);
 
             const projScript = document.createElement('script');
             projScript.defer = true;
             projScript.src = `js/balance-projection.js?v=${APP_CACHE_VERSION}`;
             document.body.appendChild(projScript);
 
-            const qcScript = document.createElement('script');
-            qcScript.defer = true;
-            qcScript.src = `js/quick-capture.js?v=${APP_CACHE_VERSION}`;
-            document.body.appendChild(qcScript);
 
             const nextMonthScript = document.createElement('script');
             nextMonthScript.defer = true;

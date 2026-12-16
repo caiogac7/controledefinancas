@@ -84,7 +84,8 @@ function runBuild() {
         'js/dashboard-layout.js',
         'js/bootstrap.js',
         'js/finance-core.js',
-        'js/icons.js'
+        'js/icons.js',
+        'js/ux-a11y.js'
     ].filter(rel => fs.existsSync(path.join(ROOT, rel)));
 
     esbuild.buildSync({
