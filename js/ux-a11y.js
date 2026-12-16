@@ -5,7 +5,7 @@
  */
 (function () {
     'use strict';
-    var VERSION = '20261216_ux1';
+    var VERSION = '20261216_boot2';
 
     /* ---------- Lazy-load de scripts pesados (só sob demanda/idle) ---------- */
     var LAZY = {
@@ -58,11 +58,13 @@
 
     /* ---------- Splash anti-flash: some quando auth ou app aparece ---------- */
     function hideSplash() {
+        if (window.__bootSplashTimer) { clearTimeout(window.__bootSplashTimer); window.__bootSplashTimer = null; }
         var sp = document.getElementById('boot-splash');
         if (sp) { sp.classList.add('boot-splash-done'); setTimeout(function () { sp.remove(); }, 350); }
         document.documentElement.classList.remove('booting');
     }
     window.hideBootSplash = hideSplash;
+    if (document.documentElement.classList.contains('no-session')) hideSplash();
     var splashWatch = setInterval(function () {
         var app = document.getElementById('app-screen');
         var auth = document.getElementById('auth-screen');
@@ -70,8 +72,8 @@
         var authVisible = auth && !auth.classList.contains('hidden') &&
             !document.documentElement.classList.contains('booting');
         if (appVisible || authVisible) { clearInterval(splashWatch); hideSplash(); }
-    }, 150);
-    setTimeout(function () { clearInterval(splashWatch); hideSplash(); }, 12000);
+    }, 100);
+    setTimeout(function () { clearInterval(splashWatch); hideSplash(); }, 8000);
 
     /* ---------- Labels, inputmode, autocomplete, nomes acessíveis ---------- */
     function enhanceForms(root) {

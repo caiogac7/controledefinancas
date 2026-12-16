@@ -15,7 +15,8 @@
       var hasSession=false;
       for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i)||'';
         if(k.indexOf('sb-')===0&&k.indexOf('-auth-token')>-1&&localStorage.getItem(k)){hasSession=true;break;}}
-      if(hasSession)document.documentElement.classList.add('booting');
+      document.documentElement.classList.add(hasSession?'booting':'no-session');
+      window.__bootSplashTimer=setTimeout(function(){document.documentElement.classList.remove('booting');var sp=document.getElementById('boot-splash');if(sp)sp.remove();},8000);
     }catch(e){}})();
     </script>
     <!-- Suporte a PWA Standalone no iOS (Safari) -->
@@ -47,13 +48,20 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="css/style.css?v=20261205_v50">
+    <link rel="stylesheet" href="css/style.css?v=20261216_boot2">
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
     <a href="#app-screen" class="skip-link">Ir para o conteúdo</a>
-    <div id="boot-splash" role="status" aria-label="Carregando Controle de Finanças">
-        <strong style="font-size:20px">Controle de Finanças</strong>
+    <div id="boot-splash" role="status" aria-live="polite" aria-label="Carregando Controle de Finanças">
+        <div class="boot-brand" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 11V9a1 1 0 0 0-1-1H10a2 2 0 0 0 0 4h13a1 1 0 0 1 1 1v3h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M8 10v12a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-3" transform="translate(-1.5,-0.5) scale(0.95)"/></svg>
+        </div>
+        <strong class="boot-title">Controle de Finanças</strong>
+        <p class="boot-subtitle">Planejamento Mensal &amp; Controle de Contas</p>
+        <div class="boot-spinner" aria-hidden="true"></div>
+        <p id="boot-status" class="boot-status">Carregando seus dados...</p>
+        <div class="boot-progress" aria-hidden="true"><span></span></div>
         <div class="boot-skeleton" aria-hidden="true"><div></div><div></div><div></div></div>
     </div>
     <div id="global-toast-container" aria-live="polite" aria-atomic="false"></div>
@@ -3765,7 +3773,7 @@
     </div>
 
     <script src="js/finance-core.js?v=20261205_v50"></script>
-    <script src="js/ux-a11y.js?v=20261216_ux1" defer></script>
+    <script src="js/ux-a11y.js?v=20261216_boot2" defer></script>
     <script src="js/bootstrap.js?v=20261216_ux1"></script>
 
 </body>

@@ -690,19 +690,41 @@ body.ux-modal-open { overflow: hidden !important; }
 }
 .skip-link:focus { top: calc(12px + env(safe-area-inset-top, 0px)); }
 html.booting #auth-screen { visibility: hidden !important; }
+html.no-session #boot-splash { display: none !important; }
 #boot-splash {
     position: fixed; inset: 0; z-index: 99998;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-    background: #07080c; color: #f1f5f9;
-    padding: env(safe-area-inset-top, 0px) 24px env(safe-area-inset-bottom, 0px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(120% 90% at 50% 0%, #2a0a12 0%, #12060b 45%, #07080c 100%);
+    color: #f1f5f9; text-align: center;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(24px + env(safe-area-inset-bottom, 0px));
     transition: opacity 0.3s ease;
 }
-html:not(.dark) #boot-splash { background: #f8fafc; color: #0f172a; }
+html:not(.dark) #boot-splash { background: radial-gradient(120% 90% at 50% 0%, #ffe4e9 0%, #fff5f7 45%, #f8fafc 100%); color: #0f172a; }
 #boot-splash.boot-splash-done { opacity: 0; pointer-events: none; }
-.boot-skeleton { width: min(92vw, 400px); display: grid; gap: 12px; }
+.boot-brand {
+    width: 72px; height: 72px; border-radius: 22px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #FF2E4D, #99001A);
+    box-shadow: 0 18px 40px rgba(200,30,58,0.45), inset 0 1px 0 rgba(255,255,255,0.35);
+}
+.boot-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+.boot-subtitle { margin: -8px 0 6px; font-size: 13px; opacity: 0.72; }
+.boot-spinner {
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 4px solid rgba(255,46,77,0.22); border-top-color: #FF2E4D;
+    animation: boot-spin 0.8s linear infinite;
+}
+.boot-status { margin: 0; font-size: 15px; font-weight: 600; }
+.boot-progress { width: min(72vw, 280px); height: 6px; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,0.25); }
+.boot-progress span { display: block; height: 100%; width: 40%; border-radius: inherit; background: linear-gradient(90deg,#FF2E4D,#ff7a90); animation: boot-progress 1.1s ease-in-out infinite alternate; }
+.boot-skeleton { width: min(92vw, 400px); display: grid; gap: 10px; margin-top: 10px; opacity: 0.55; }
 .boot-skeleton div {
-    height: 64px; border-radius: 18px;
+    height: 44px; border-radius: 16px;
     background: linear-gradient(100deg, rgba(148,163,184,0.14) 40%, rgba(148,163,184,0.30) 50%, rgba(148,163,184,0.14) 60%);
     background-size: 200% 100%; animation: boot-shimmer 1.2s infinite;
 }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@keyframes boot-progress { from { transform: translateX(-60%);} to { transform: translateX(210%);} }
 @keyframes boot-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .boot-spinner, .boot-progress span, .boot-skeleton div { animation: none !important; }
+}

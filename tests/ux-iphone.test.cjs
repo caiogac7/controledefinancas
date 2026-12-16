@@ -51,3 +51,19 @@ test('modais com foco/Esc e toast aria-live', () => {
   assert.ok(ux.includes("el.setAttribute('inputmode', 'decimal')"));
   assert.ok(read('index.html').includes('aria-live="polite"'));
 });
+
+test('boot splash: identidade, spinner, texto e timeout de seguranca', () => {
+  const html = read('index.html');
+  assert.ok(html.includes('boot-brand'));
+  assert.ok(html.includes('boot-spinner'));
+  assert.ok(html.includes('Carregando seus dados...'));
+  assert.ok(html.includes('__bootSplashTimer'));
+  assert.ok(html.includes("'no-session'"));
+  const css = read('css/style.css');
+  assert.ok(css.includes('html.no-session #boot-splash { display: none !important; }'));
+  assert.ok(css.includes('@keyframes boot-spin'));
+  assert.ok(css.includes('.boot-progress'));
+  const ux = read('js/ux-a11y.js');
+  assert.ok(ux.includes("classList.contains('no-session')"));
+  assert.ok(ux.includes('}, 8000);'));
+});
