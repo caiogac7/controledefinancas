@@ -251,3 +251,78 @@
     nav.md\:hidden.fixed.bottom-0 > button span { font-size: 10.5px !important; }
     main h1, main h2 { font-size: 20px !important; }
 }
+
+/* Correção de cortes + carrossel iOS: grid/flex sem min-width:0 estoura a
+   viewport e o overflow-x:hidden do body apenas corta o excedente. */
+@media (max-width: 767px) {
+    *, *::before, *::after { box-sizing: border-box; }
+    main, main > div, main section, #main-dashboard-grid,
+    #main-dashboard-grid > *, .pluggy-card, .card {
+        min-width: 0 !important;
+        max-width: 100%;
+    }
+    #main-dashboard-grid {
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    #dashboard-bank-accounts-card { overflow: hidden; }
+    #dashboard-bank-balances {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x pan-y;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        scroll-padding-inline: 2px;
+        margin-inline: 0;
+        padding: 2px 2px 12px !important;
+        scrollbar-width: none;
+    }
+    #dashboard-bank-balances::-webkit-scrollbar { display: none; }
+    #dashboard-bank-balances > * {
+        flex: 0 0 min(84%, 320px) !important;
+        width: min(84%, 320px);
+        min-width: 0 !important;
+        max-width: min(84%, 320px) !important;
+        scroll-snap-align: start;
+        touch-action: pan-x pan-y;
+    }
+    #dashboard-bank-balances button,
+    #dashboard-bank-balances a { touch-action: pan-x pan-y; }
+    #dashboard-bank-balances > *:last-child { margin-right: 2px; }
+
+    /* valores longos não empurram o card para fora da tela */
+    #card-balance-current, #card-balance, #card-income,
+    #card-expense, #card-paid-pct {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    main > header, main > header > div { min-width: 0; max-width: 100%; }
+    #month-picker-wrapper { min-width: 0; flex-shrink: 1; }
+    #current-month-label { white-space: nowrap; }
+    nav.md\:hidden.fixed.bottom-0 {
+        left: 0; right: 0; width: 100%; max-width: 100%;
+    }
+    nav.md\:hidden.fixed.bottom-0 > button { min-width: 0; flex: 1 1 0; }
+    nav.md\:hidden.fixed.bottom-0 > button[aria-label="Novo Lançamento"] { flex: 0 0 56px; }
+    [id$="-modal"] > div { max-width: 100vw !important; }
+    #cards-list > *, #cards-list .flex { min-width: 0; }
+    #cards-list h4, #cards-list p, #cards-list span {
+        overflow-wrap: anywhere;
+    }
+    main .grid { min-width: 0; }
+    main .grid > * { min-width: 0; }
+}
+@media (max-width: 360px) {
+    #dashboard-bank-balances > * {
+        flex-basis: min(90%, 300px) !important;
+        width: min(90%, 300px);
+        max-width: min(90%, 300px) !important;
+    }
+}
