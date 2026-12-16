@@ -43,23 +43,30 @@
         };
     }
 
-    function renderDashboardBalanceProjection(explicitTxs, explicitMonthKey) {
+    function renderDashboardBalanceProjection(explicitTxs, explicitMonthKey, options = {}) {
         if (typeof document === 'undefined' || typeof window === 'undefined') return;
         const card = document.getElementById('dashboard-balance-projection-card');
-        if (!card || !window.FinanCore?.projectDailyBalance) return;
+        if (!card || !(window.FinanCore || window.FinanceCore)?.projectDailyBalance) return;
 
         const curMonth = (Array.isArray(window.MONTHS) && window.MONTHS[window.currentMonthIndex || 0]) || { key: '2026-12', label: 'Dez 2026' };
         const monthKey = explicitMonthKey || curMonth.key;
-        const effBanks = typeof window.getEffectiveBanks === 'function' ? window.getEffectiveBanks() : [];
+        const effBanks = Array.isArray(options.banks) ? options.banks
+            : (typeof window.getEffectiveBanks === 'function' ? window.getEffectiveBanks() : []);
 
         let txSource = [];
         try {
-            const allRaw = typeof window.getEffectiveTransactions === 'function' ? window.getEffectiveTransactions() : [];
+            const allRaw = Array.isArray(options.transactions) ? options.transactions
+                : (typeof window.getEffectiveTransactions === 'function' ? window.getEffectiveTransactions() : []);
             const monthVisible = Array.isArray(explicitTxs)
                 ? explicitTxs
                 : (typeof window.getHomeVisibleTransactions === 'function' ? window.getHomeVisibleTransactions(monthKey) : []);
-            // Preserva histórico de meses anteriores ao mês selecionado + visão operacional limpa do mês atual
-            const priorTxs = allRaw.filter(t => t && t.month && String(t.month) < String(monthKey) && !t.isCreditCardTx);
+            // Histórico anterior + mês atual; compra individual de cartão fora (fatura representa),
+            // fatura consolidada de meses anteriores dentro (pendente dela afeta o saldo).
+            const priorTxs = allRaw.filter(t => {
+                if (!t || !t.month || String(t.month).slice(0, 7) >= String(monthKey)) return false;
+                const isBill = Boolean(t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_'));
+                return isBill || !t.isCreditCardTx;
+            });
             txSource = [...priorTxs, ...monthVisible];
         } catch (_) {
             txSource = Array.isArray(explicitTxs) ? explicitTxs : [];
@@ -69,9 +76,18 @@
             ? window.getSaoPauloDateYYYYMMDD()
             : '2026-12-05';
 
-        const proj = window.FinanCore.projectDailyBalance(txSource, effBanks, monthKey, {
-            referenceDate: todaySp,
-            anchorCurrentBalance: Number.isFinite(window.__lastCurrentRealBalance) ? window.__lastCurrentRealBalance : undefined
+        // F3: mesmo escopo de contas incluídas do saldo/forecast (FinanCore.resolveIncludedBankIds).
+        const core = window.FinanCore || window.FinanceCore;
+        const activeBankIds = options.activeBankIds != null ? options.activeBankIds
+            : (core && typeof core.resolveIncludedBankIds === 'function' && effBanks.length > 0
+                ? core.resolveIncludedBankIds(effBanks, options) : undefined);
+        const proj = core.projectDailyBalance(txSource, effBanks, monthKey, {
+            referenceDate: options.referenceDate || todaySp,
+            anchorCurrentBalance: (options.anchorCurrentBalance != null && Number.isFinite(Number(options.anchorCurrentBalance)))
+                ? Number(options.anchorCurrentBalance)
+                : (Number.isFinite(window.__lastCurrentRealBalance) ? window.__lastCurrentRealBalance : undefined),
+            activeBankIds,
+            excludedBankIds: options.excludedBankIds
         });
 
         const badgeEl = document.getElementById('projection-status-badge');
@@ -96,13 +112,13 @@
         }
 
         const canvas = document.getElementById('dashboard-balance-projection-canvas');
-        if (!canvas) return;
+        if (!canvas) return proj;
         if (typeof window.Chart !== 'function') {
             if (_chartRetryCount < 10) {
                 _chartRetryCount += 1;
-                setTimeout(() => renderDashboardBalanceProjection(explicitTxs, explicitMonthKey), 200);
+                setTimeout(() => renderDashboardBalanceProjection(explicitTxs, explicitMonthKey, options), 200);
             }
-            return;
+            return proj;
         }
         _chartRetryCount = 0;
 
@@ -177,6 +193,7 @@
                 }
             }
         });
+        return proj;
     }
 
     function initProjectionHook() {

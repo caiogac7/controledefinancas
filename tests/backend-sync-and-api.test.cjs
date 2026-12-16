@@ -347,61 +347,92 @@ test('pluggy-connect-token e pluggy-sync bloqueiam itemId sem dono ou de outro u
     }
 });
 
-test('verifyPluggyItemOwnership libera MeuPluggy sem clientUserId vinculado ao usuário e bloqueia terceiros', async () => {
+test('S2 verifyPluggyItemOwnership: posse server-side; item alheio declarado é negado (403)', async () => {
     const { verifyPluggyItemOwnership } = require('../api/_security.js');
     const origFetch = global.fetch;
+    const prevServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevCutoff = process.env.PLUGGY_LEGACY_CLAIM_CUTOFF_ISO;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-role-for-test';
+    process.env.PLUGGY_LEGACY_CLAIM_CUTOFF_ISO = '2026-12-16T00:00:00.000Z';
 
-    global.fetch = async (url) => {
+    // Estado server-side simulado: pluggy_items (só service_role) e
+    // reivindicações legadas em banks (auto-declaradas).
+    const registeredOwners = {
+        'item-registrado-dono': 'user-owner-123',
+        'item-registrado-alheio': 'outro-usuario-999'
+    };
+    const bankClaims = {
+        // dono declarou antes do corte, reclamante único -> legado ok
+        'item-legado-dono': [{ user_id: 'user-owner-123', created_at: '2026-11-01T00:00:00.000Z' }],
+        // atacante declarou item alheio DEPOIS do corte -> negado
+        'item-alheio-declarado-agora': [{ user_id: 'user-owner-123', created_at: '2026-12-20T00:00:00.000Z' }],
+        // dois reclamantes -> ambíguo -> negado para ambos
+        'item-ambiguo': [
+            { user_id: 'user-owner-123', created_at: '2026-11-01T00:00:00.000Z' },
+            { user_id: 'outro-usuario-999', created_at: '2026-11-02T00:00:00.000Z' }
+        ],
+        // registrado para outro, mas declarado pelo chamador -> negado
+        'item-registrado-alheio': [{ user_id: 'user-owner-123', created_at: '2026-11-01T00:00:00.000Z' }]
+    };
+    const registeredWrites = [];
+
+    global.fetch = async (url, opts = {}) => {
         const u = String(url);
-        if (u.includes('/rest/v1/banks') && u.includes('pluggy_item_id=eq.meupluggy-item-1')) {
-            return { ok: true, json: async () => [{ id: 'bank_mp_1' }] };
+        const itemMatch = u.match(/item_id=eq\.([^&]+)/) || u.match(/pluggy_item_id=eq\.([^&]+)/);
+        const itemId = itemMatch ? decodeURIComponent(itemMatch[1]) : '';
+        if (u.includes('/rest/v1/pluggy_items') && (!opts.method || opts.method === 'GET')) {
+            const owner = registeredOwners[itemId];
+            return { ok: true, status: 200, json: async () => (owner ? [{ user_id: owner }] : []) };
+        }
+        if (u.includes('/rest/v1/pluggy_items')) {
+            registeredWrites.push({ method: opts.method, body: opts.body });
+            return { ok: true, status: 201, json: async () => [] };
         }
         if (u.includes('/rest/v1/banks')) {
-            return { ok: true, json: async () => [] };
+            return { ok: true, status: 200, json: async () => (bankClaims[itemId] || []) };
         }
-        if (u.includes('/rest/v1/profiles') && u.includes('id=eq.user-owner-123')) {
-            return {
-                ok: true,
-                json: async () => [{ settings_json: { pluggyItems: [{ id: 'meupluggy-item-profile-2' }] } }]
-            };
-        }
-        return { ok: true, json: async () => [] };
+        // profiles/settings_json não é mais fonte de posse: qualquer
+        // consulta a ele aqui indicaria regressão ao comportamento antigo.
+        throw new Error(`fetch inesperado no teste de posse: ${u.split('?')[0]}`);
     };
 
+    const check = (itemId, clientUserId = null, userId = 'user-owner-123') =>
+        verifyPluggyItemOwnership({
+            itemData: { id: itemId, clientUserId },
+            itemId,
+            userId,
+            authHeader: 'Bearer jwt-de-teste'
+        });
+
     try {
-        // 1. MeuPluggy sem clientUserId, vinculado na tabela banks -> autorizado
-        assert.equal(await verifyPluggyItemOwnership({
-            itemData: { id: 'meupluggy-item-1', clientUserId: null },
-            itemId: 'meupluggy-item-1',
-            userId: 'user-owner-123',
-            authHeader: 'Bearer jwt-valido'
-        }), true);
+        // clientUserId da Pluggy é autoritativo.
+        assert.equal(await check('item-novo', 'user-owner-123'), true);
+        assert.equal(await check('item-registrado-dono', 'outro-usuario-999'), false);
 
-        // 2. MeuPluggy sem clientUserId, vinculado no settings_json.pluggyItems -> autorizado
-        assert.equal(await verifyPluggyItemOwnership({
-            itemData: { id: 'meupluggy-item-profile-2', clientUserId: null },
-            itemId: 'meupluggy-item-profile-2',
-            userId: 'user-owner-123',
-            authHeader: 'Bearer jwt-valido'
-        }), true);
+        // Registro server-side decide itens sem clientUserId.
+        assert.equal(await check('item-registrado-dono'), true);
+        assert.equal(await check('item-registrado-alheio'), false);
 
-        // 3. Item sem clientUserId sem vínculo em lugar nenhum -> bloqueado (fail-closed)
-        assert.equal(await verifyPluggyItemOwnership({
-            itemData: { id: 'item-desconhecido', clientUserId: null },
-            itemId: 'item-desconhecido',
-            userId: 'user-owner-123',
-            authHeader: 'Bearer jwt-valido'
-        }), false);
+        // Compatibilidade legada degradada: único reclamante pré-corte.
+        assert.equal(await check('item-legado-dono'), true);
 
-        // 4. Item cujo clientUserId pertence a outro usuário -> bloqueado mesmo se consultado
-        assert.equal(await verifyPluggyItemOwnership({
-            itemData: { id: 'meupluggy-item-1', clientUserId: 'outro-usuario-999' },
-            itemId: 'meupluggy-item-1',
-            userId: 'user-owner-123',
-            authHeader: 'Bearer jwt-valido'
-        }), false);
+        // Item alheio declarado agora / ambíguo / só em settings_json:
+        // negado (os endpoints traduzem para 403).
+        assert.equal(await check('item-alheio-declarado-agora'), false);
+        assert.equal(await check('item-ambiguo'), false);
+        assert.equal(await check('item-so-no-settings-json'), false);
+        assert.equal(await check('item-desconhecido'), false);
+
+        // Sem service key não há como consultar a posse: fail-closed.
+        delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+        assert.equal(await check('item-legado-dono'), false);
+        assert.equal(await check('item-registrado-dono'), false);
     } finally {
         global.fetch = origFetch;
+        if (prevServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+        else process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
+        if (prevCutoff === undefined) delete process.env.PLUGGY_LEGACY_CLAIM_CUTOFF_ISO;
+        else process.env.PLUGGY_LEGACY_CLAIM_CUTOFF_ISO = prevCutoff;
     }
 });
 
@@ -513,7 +544,7 @@ test('POST /api/recategorize-cnpj exige auth (401) e atualiza extrato com CNPJ v
                 json: async () => ([
                     {
                         id: 101,
-                        description: 'DROGARIA TESTE',
+                        description: 'LOJA TESTE',
                         pluggy_category: 'Compras',
                         merchant_data: { cnpj: '00.000.000/0001-91' }
                     }
@@ -521,7 +552,7 @@ test('POST /api/recategorize-cnpj exige auth (401) e atualiza extrato com CNPJ v
             };
         }
         if (u.includes('cnpj_category_cache') && (!opts?.method || opts.method === 'GET')) {
-            return { ok: true, json: async () => ([{ cnpj: '00000000000191', category: 'Saúde' }]) };
+            return { ok: true, json: async () => ([{ cnpj: '00000000000191', category: 'Saúde', mapping_version: 2, updated_at: new Date().toISOString() }]) };
         }
         if (u.includes('/rest/v1/bank_statements') && opts?.method === 'PATCH') {
             patchedPayload = JSON.parse(opts.body);
@@ -543,7 +574,7 @@ test('POST /api/recategorize-cnpj exige auth (401) e atualiza extrato com CNPJ v
         assert.equal(resOk.body.ok, true);
         assert.equal(resOk.body.cnpjsFound, 1);
         assert.equal(resOk.body.updatedCount, 1);
-        assert.deepEqual(patchedPayload, { pluggy_category: 'Saúde' });
+        assert.deepEqual(patchedPayload, { pluggy_category: 'Saúde', category_source: 'cnpj' });
     } finally {
         global.fetch = origFetch;
     }
@@ -574,7 +605,7 @@ test('recategorização termina: irresolúvel tentado não conta como restante',
         }
         if (u.includes('cnpj_category_cache')) {
             // 'Outros' fresco no cache = já tentado, não é pendência
-            return { ok: true, json: async () => ([{ cnpj: '00000000000191', category: 'Outros', updated_at: new Date().toISOString() }]) };
+            return { ok: true, json: async () => ([{ cnpj: '00000000000191', category: 'Outros', mapping_version: 2, updated_at: new Date().toISOString() }]) };
         }
         return { ok: true, json: async () => ({}) };
     };
@@ -604,7 +635,7 @@ test('recategorização termina: irresolúvel tentado não conta como restante',
     }
 });
 
-test('limite por clique gera restante real e cache grava sem service key', async () => {
+test('S4 limite por clique gera restante real e cache só grava com service key', async () => {
     const { resolveCategoriesByCnpjDetailed } = require('../api/_cnpj-categorizer.js');
     const origFetch = global.fetch;
     let cacheWriteBody = null;
@@ -637,6 +668,8 @@ test('limite por clique gera restante real e cache grava sem service key', async
     };
 
     try {
+        // Sem service key: resolve em memória, mas NÃO grava o cache
+        // global com JWT do usuário (era o envenenamento do S4).
         const detailed = await resolveCategoriesByCnpjDetailed(cnpjs, {
             supabaseUrl: 'https://example.supabase.co',
             anonKey: 'anon-key',
@@ -646,7 +679,17 @@ test('limite por clique gera restante real e cache grava sem service key', async
         assert.equal(detailed.attempted.length, 2);
         assert.equal(detailed.unresolvable.length, 2);
         assert.equal(detailed.notAttempted.length, 1);
-        // 'Outros' tentado é gravado no cache mesmo sem service key (JWT do usuário)
+        assert.equal(cacheWriteBody, null);
+
+        // Com service key: grava (inclusive 'Outros' tentado, com TTL).
+        const detailedService = await resolveCategoriesByCnpjDetailed(cnpjs, {
+            supabaseUrl: 'https://example.supabase.co',
+            serviceKey: 'fake-service-role-for-test',
+            anonKey: 'anon-key',
+            authHeader: 'Bearer user-jwt',
+            maxExternalLookups: 2
+        });
+        assert.equal(detailedService.attempted.length, 2);
         assert.ok(Array.isArray(cacheWriteBody));
         assert.equal(cacheWriteBody.length, 2);
         assert.equal(cacheWriteBody[0].category, 'Outros');

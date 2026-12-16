@@ -1,4 +1,4 @@
-const { applySecureCors, verifySupabaseUserJwt, verifyPluggyItemOwnership } = require('./_security');
+const { applySecureCors, verifySupabaseUserJwt, verifyPluggyItemOwnership, getRequestId, logServerError, sendGenericError } = require('./_security');
 
 /**
  * POST /api/pluggy-connect-token
@@ -6,6 +6,7 @@ const { applySecureCors, verifySupabaseUserJwt, verifyPluggyItemOwnership } = re
  * exigindo origem autorizada e sessão Supabase válida (OWASP A01 / A07).
  */
 module.exports = async function handler(req, res) {
+  const requestId = getRequestId(req, res);
   const cors = applySecureCors(req, res, {
     methods: 'POST,OPTIONS',
     headers: 'Content-Type, Authorization, X-Requested-With'
@@ -36,10 +37,7 @@ module.exports = async function handler(req, res) {
     const clientSecret = process.env.PLUGGY_CLIENT_SECRET;
 
     if (!clientId || !clientSecret) {
-      return res.status(500).json({
-        error: 'Variáveis PLUGGY_CLIENT_ID ou PLUGGY_CLIENT_SECRET não definidas na Vercel.',
-        erro: 'Variáveis PLUGGY_CLIENT_ID ou PLUGGY_CLIENT_SECRET não definidas na Vercel.'
-      });
+      return sendGenericError(res, { status: 500, message: 'Configuração do servidor incompleta.', requestId, event: 'pluggy_connect_token_credentials_missing' });
     }
 
     // Obter API Key da Pluggy via autenticação
@@ -50,12 +48,9 @@ module.exports = async function handler(req, res) {
     });
 
     if (!authResponse.ok) {
-      const authErr = await authResponse.text();
-      console.error('[Pluggy Auth Error]:', authErr);
-      return res.status(authResponse.status).json({
-        error: 'Falha na autenticação da Pluggy',
-        erro: 'Falha na autenticação da Pluggy'
-      });
+      const authErr = new Error('pluggy_auth_failed');
+      authErr.status = authResponse.status;
+      return sendGenericError(res, { status: 502, message: 'Falha ao comunicar com o provedor bancário.', requestId, event: 'pluggy_connect_token_auth_failed', error: authErr });
     }
 
     const { apiKey } = await authResponse.json();
@@ -109,12 +104,9 @@ module.exports = async function handler(req, res) {
     });
 
     if (!tokenResponse.ok) {
-      const tokenErr = await tokenResponse.text();
-      console.error('[Pluggy Token Error]:', tokenErr);
-      return res.status(tokenResponse.status).json({
-        error: 'Falha ao gerar Connect Token na Pluggy',
-        erro: 'Falha ao gerar Connect Token na Pluggy'
-      });
+      const tokenErr = new Error('pluggy_connect_token_failed');
+      tokenErr.status = tokenResponse.status;
+      return sendGenericError(res, { status: 502, message: 'Falha ao gerar token de conexão bancária.', requestId, event: 'pluggy_connect_token_create_failed', error: tokenErr });
     }
 
     const tokenData = await tokenResponse.json();
@@ -127,10 +119,12 @@ module.exports = async function handler(req, res) {
     });
 
   } catch (error) {
-    console.error('[pluggy-connect-token crash]:', error.message);
-    return res.status(500).json({
-      error: error.message || 'Erro interno do servidor',
-      erro: error.message || 'Erro interno do servidor'
+    return sendGenericError(res, {
+      status: 500,
+      message: 'Erro interno do servidor.',
+      requestId,
+      event: 'pluggy_connect_token_failed',
+      error
     });
   }
 };

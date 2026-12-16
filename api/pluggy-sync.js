@@ -1,5 +1,6 @@
-const { applySecureCors, verifyPluggyItemOwnership } = require('./_security');
-const { extractCnpjFromPluggyTx, resolveCategoriesByCnpj } = require('./_cnpj-categorizer');
+const { applySecureCors, verifyPluggyItemOwnership, getRequestId, logServerError, logServerWarn, sendGenericError } = require('./_security');
+const { extractCnpjFromPluggyTx, resolveCategoriesByCnpjDetailed } = require('./_cnpj-categorizer');
+const { strongDescriptionCategory, isExplicitMarketplaceDesc, resolveCategory, isManualCategorySource } = require('./_categorization');
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
 
@@ -22,28 +23,54 @@ function sanitizeEnvSecret(rawSecret, fallback = '') {
 }
 
 /**
- * Cliente REST nativo para o Supabase (Node 18+ fetch) sem dependência de pacotes ESM externos
+ * Cliente REST nativo para o Supabase (Node 18+ fetch) sem dependência de pacotes ESM externos.
+ *
+ * S5: dois modos explícitos e nunca misturados —
+ *  - 'user': apikey anon + JWT do usuário. RLS ligado; só enxerga/grava
+ *    linhas do próprio usuário. É o modo de pluggy-sync e
+ *    invoice-calculator (requisições em nome do usuário logado).
+ *  - 'service': service_role, RLS desligado. Só para fluxos
+ *    server-to-server sem usuário (pluggy-webhook) e tabelas
+ *    server-only (pluggy_items, cache de CNPJ). Exige a chave explícita.
+ * A presença de SUPABASE_SERVICE_ROLE_KEY no ambiente NUNCA promove um
+ * cliente 'user' a service (esse era o bug S5).
  */
-function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
+function createSupabaseRestClient(supabaseUrl, apiKey, userJwt, options = {}) {
     const baseUrl = sanitizeEnvUrl(supabaseUrl, DEFAULT_SUPABASE_URL);
-    const effectiveKey = sanitizeEnvSecret(apiKey, DEFAULT_SUPABASE_ANON);
-    const serviceKey = sanitizeEnvSecret(process.env.SUPABASE_SERVICE_ROLE_KEY, '');
-    const bearer = serviceKey || userJwt || effectiveKey;
+    const mode = options.mode || (userJwt ? 'user' : 'service');
+    let effectiveKey;
+    let bearer;
+    if (mode === 'user') {
+        if (!userJwt) throw new Error('Cliente Supabase de usuário exige JWT.');
+        effectiveKey = sanitizeEnvSecret(
+            options.anonKey || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY,
+            DEFAULT_SUPABASE_ANON
+        );
+        bearer = userJwt;
+    } else {
+        effectiveKey = sanitizeEnvSecret(apiKey || process.env.SUPABASE_SERVICE_ROLE_KEY, '');
+        if (!effectiveKey) throw new Error('Cliente Supabase service exige service_role configurada no servidor.');
+        bearer = effectiveKey;
+    }
 
     return {
+        mode,
         auth: {
             async getUser(jwtToken) {
                 const tokenToCheck = jwtToken || userJwt;
                 if (!tokenToCheck) return { data: { user: null }, error: new Error('Token de autenticação ausente') };
                 const res = await fetch(`${baseUrl}/auth/v1/user`, {
                     headers: {
-                        'apikey': effectiveKey,
+                        'apikey': sanitizeEnvSecret(
+                            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY,
+                            DEFAULT_SUPABASE_ANON
+                        ),
                         'Authorization': `Bearer ${tokenToCheck}`
                     }
                 });
                 if (!res.ok) {
-                    const txt = await res.text().catch(() => '');
-                    return { data: { user: null }, error: new Error(`Sessão inválida (${res.status}): ${txt}`) };
+                    // S12: não propagar corpo da resposta de auth no erro.
+                    return { data: { user: null }, error: new Error(`Sessão inválida (${res.status})`) };
                 }
                 const userObj = await res.json();
                 return { data: { user: userObj }, error: null };
@@ -57,7 +84,9 @@ function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
                 filters: [],
                 body: null,
                 onConflict: null,
-                single: false
+                single: false,
+                order: null,
+                range: null
             };
 
             const builder = {
@@ -68,6 +97,27 @@ function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
                 },
                 eq(col, val) {
                     state.filters.push([col, `eq.${val}`]);
+                    return builder;
+                },
+                or(filter) {
+                    state.filters.push(['or', `(${filter})`]);
+                    return builder;
+                },
+                in(col, vals) {
+                    const list = (Array.isArray(vals) ? vals : []).map(v => `"${String(v).replace(/"/g, '')}"`).join(',');
+                    state.filters.push([col, `in.(${list})`]);
+                    return builder;
+                },
+                order(col, opts = {}) {
+                    state.order = `${col}.${opts.ascending === false ? 'desc' : 'asc'}`;
+                    return builder;
+                },
+                range(from, to) {
+                    state.range = [Number(from) || 0, Number(to) || 0];
+                    return builder;
+                },
+                delete() {
+                    state.method = 'DELETE';
                     return builder;
                 },
                 maybeSingle() {
@@ -101,6 +151,13 @@ function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
                 for (const [k, v] of state.filters) {
                     url.searchParams.append(k, v);
                 }
+                if (state.method === 'GET' && state.order) {
+                    url.searchParams.set('order', state.order);
+                }
+                if (state.method === 'GET' && state.range) {
+                    url.searchParams.set('offset', String(state.range[0]));
+                    url.searchParams.set('limit', String(Math.max(0, state.range[1] - state.range[0] + 1)));
+                }
 
                 const headers = {
                     'apikey': effectiveKey,
@@ -115,6 +172,9 @@ function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
                 } else if (state.method === 'PATCH') {
                     fetchMethod = 'PATCH';
                     headers['Prefer'] = 'return=minimal';
+                } else if (state.method === 'DELETE') {
+                    fetchMethod = 'DELETE';
+                    headers['Prefer'] = 'return=minimal';
                 }
 
                 const res = await fetch(url.toString(), {
@@ -124,8 +184,13 @@ function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
                 });
 
                 if (!res.ok) {
-                    const errTxt = await res.text().catch(() => '');
-                    return { data: null, error: new Error(`Supabase ${state.table} (${res.status}): ${errTxt}`) };
+                    // S12: erro sem corpo da resposta (pode conter dados
+                    // da linha); só tabela, status e código PostgREST.
+                    const errBody = await res.json().catch(() => null);
+                    const err = new Error(`Supabase ${state.table} (${res.status})`);
+                    err.status = res.status;
+                    if (errBody?.code) err.code = String(errBody.code).slice(0, 64);
+                    return { data: null, error: err };
                 }
 
                 if (fetchMethod !== 'GET') {
@@ -142,6 +207,14 @@ function createSupabaseRestClient(supabaseUrl, apiKey, userJwt) {
             return builder;
         }
     };
+}
+
+function createUserSupabaseClient(supabaseUrl, userJwt) {
+    return createSupabaseRestClient(supabaseUrl, null, userJwt, { mode: 'user' });
+}
+
+function createServiceSupabaseClient(supabaseUrl, serviceKey) {
+    return createSupabaseRestClient(supabaseUrl, serviceKey, null, { mode: 'service' });
 }
 
 const round2 = (num) => Math.round((Number(num || 0) + Number.EPSILON) * 100) / 100;
@@ -348,14 +421,14 @@ function mapPluggyCategory(rawCat, desc, isExpense) {
         return 'Bonificação';
     }
     if (c.includes('cashback')) return 'Cashback';
-    // Descrição do estabelecimento vence a categoria genérica do Pluggy:
-    // posto e açougue/lanche costumam vir como "Shopping" e caíam em Compras.
-    const dn = d.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (/\bposto\b|combust|gasolina|etanol|diesel|estacionamento|pedagio|\buber\b|99app|99pop/.test(dn)) return 'Transporte';
-    if (/farmacia|drogaria|\braia\b|pague menos|ultrafarma/.test(dn)) return 'Saúde';
-    if (/petshop|pet shop|veterinar/.test(dn)) return 'Pets';
-    if (/faculdade|universidade|escola|unicesumar/.test(dn)) return 'Educação';
-    if (!dn.includes('mercadolivre') && !dn.includes('mercado pago') && /acougue|carnes|lanche|lanchonete|restaurante|padaria|hortifruti|supermercado|mercearia|ifood|ifd\*|mercado|biscoitao|pizzaria|hamburguer|burger|sushi/.test(dn)) return 'Alimentação';
+    // Descrição forte vence a categoria genérica do Pluggy (posto/açougue
+    // costumam vir como "Shopping").
+    const strong = strongDescriptionCategory(desc);
+    if (strong) return strong;
+    // N7: marketplace explícito é Compras; transferência/Pix/imposto não.
+    if (isExplicitMarketplaceDesc(desc)) return 'Compras';
+    if (/transfer|pix|ted|doc\b|same person|between accounts/.test(c) || /\bpix\b|transferencia|transferência/.test(d)) return 'Transferências';
+    if (/tax|imposto|tributo|darf|das\b|fgts|inss/.test(c) || /imposto|tributo|\bdarf\b/.test(d)) return 'Outros';
     if (c.includes('food') || c.includes('restaurant') || c.includes('groceries') || c.includes('aliment') || c.includes('supermarket')) return 'Alimentação';
     if (c.includes('transport') || c.includes('automotive') || c.includes('taxi') || c.includes('fuel')) return 'Transporte';
     if (c.includes('housing') || c.includes('utilities') || c.includes('rent') || c.includes('moradia')) return 'Casa';
@@ -366,8 +439,10 @@ function mapPluggyCategory(rawCat, desc, isExpense) {
     if (c.includes('entertainment') || c.includes('leisure') || c.includes('travel') || c.includes('hotel') || c.includes('airline')) return 'Lazer';
     if (c.includes('pet')) return 'Pets';
     if (c.includes('home') || c.includes('furniture') || c.includes('appliance')) return 'Casa';
+    if (c.includes('shopping')) return 'Compras';
     if (c.includes('bank') || c.includes('fee') || c.includes('interest') || c.includes('loan') || c.includes('insurance')) return 'Outros';
-    return 'Compras';
+    // N7: desconhecido é Outros, não Compras silencioso.
+    return 'Outros';
 }
 
 /**
@@ -380,17 +455,44 @@ function getCleanMerchantSignature(desc) {
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/\(••••\s*\d+\)/g, '')
         .replace(/(?:\(|\b)\d{1,2}\s*\/\s*\d{1,2}(?:\)|\b)/g, '')
-        .replace(/#\w+/g, '')
-        .replace(/[^A-Z0-9]/g, '');
+        .replace(/#\w+/g, '');
+    // N14: prefixo de intermediário não é identidade — o lojista depois do
+    // "*" é. Sem isso, toda compra MERCADOLIVRE/SHOPEE colapsava numa série.
+    const star = s.indexOf('*');
+    if (star > 0 && star <= 16) s = s.slice(star + 1);
+    s = s.replace(/[^A-Z0-9]/g, '');
+    // Sem truncar em 14: descrições distintas com mesmo prefixo são séries
+    // distintas. Teto só para sanidade da chave.
+    return s.slice(0, 48);
+}
 
-    if (s.startsWith('MERCADOLIVRE')) return 'MERCADOLIVRE';
-    if (s.startsWith('SHOPEE')) return 'SHOPEE';
-    if (s.startsWith('JIMCOM')) return 'JIMCOM';
-    if (s.startsWith('MPWANTEDIND')) return 'MPWANTEDIND';
-    if (s.startsWith('MPMP')) return 'MPMP';
-    if (s.startsWith('IFDCAVANABURGU')) return 'IFDCAVANABURGU';
+// N14: identidade da série = data da compra + valor total + billId (quando
+// é o único discriminador disponível). Sem data de compra, deriva o mês da
+// 1ª parcela do ciclo da âncora.
+function installmentSeriesIdentity(tx, cur, tot) {
+    const amt = Number(Number(tx.amount || 0).toFixed(2));
+    const totalAmount = Number((amt * tot).toFixed(2));
+    const purchaseRaw = String(
+        tx.rawPurchaseDate || tx.purchase_date ||
+        tx.creditCardMetadata?.purchaseDate ||
+        tx.raw_data?.creditCardMetadata?.purchaseDate || ''
+    ).slice(0, 10);
+    const cycleMonth = String(tx.cycleMonth || tx.month || '').slice(0, 7);
+    const firstCycleMonth = /^\d{4}-\d{2}$/.test(cycleMonth) ? shiftMonthKey(cycleMonth, -(cur - 1)) : '';
+    const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(purchaseRaw) ? purchaseRaw : (firstCycleMonth ? `${firstCycleMonth}-01` : '');
+    const billId = String(tx.billId || tx.bill_id || tx.creditCardMetadata?.billId || '');
+    return { purchaseDate, firstCycleMonth, totalAmount, billId, amount: amt };
+}
 
-    return s.slice(0, 14);
+function sameInstallmentSeries(grp, identity) {
+    if (Math.abs(grp.sampleAmount - identity.amount) > 0.25) return false;
+    // Data da compra diferente = compra diferente, mesmo com mesmo valor.
+    if (grp.purchaseDate && identity.purchaseDate && grp.purchaseDate !== identity.purchaseDate) return false;
+    if (!grp.purchaseDate && !identity.purchaseDate) {
+        // Sem data dos dois lados, billId é o discriminador restante.
+        if (grp.billId && identity.billId && grp.billId !== identity.billId) return false;
+    }
+    return true;
 }
 
 function shiftMonthKey(yearMonthStr, deltaMonths) {
@@ -670,31 +772,23 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
 
     txList.forEach(rawTx => {
         if (!rawTx) return;
-        // Ignora sintéticas antigas caso a lista seja reprocessada
         if (rawTx.isSyntheticGapFill || String(rawTx.id || '').startsWith('syn_')) return;
 
-        // Garante que a transação-âncora já tenha seu ciclo (`cycleMonth`) validado pela data de virada do cartão
         const t = rawTx.cycleMonth ? rawTx : allocateTransactionToCardCycle(rawTx, cardConfig);
-        // Se for compra de cartão, o mês de competência da parcela é o `cycleMonth`
         const effectiveTx = (t.accountType === 'CREDIT' && (t.tx_group === 'CARD_EXPENSE' || t.type === 'expense'))
             ? { ...t, month: t.cycleMonth, isAlreadyCycleAllocated: true }
             : t;
 
         let cur = null;
         let tot = null;
-
         if (effectiveTx.inst && typeof effectiveTx.inst === 'string') {
             const m = effectiveTx.inst.trim().match(/^(\d+)\s*\/\s*(\d+)$/);
-            if (m) {
-                cur = parseInt(m[1], 10);
-                tot = parseInt(m[2], 10);
-            }
+            if (m) { cur = parseInt(m[1], 10); tot = parseInt(m[2], 10); }
         }
         if ((!tot || tot <= 1) && effectiveTx.creditCardMetadata) {
             tot = Number(effectiveTx.creditCardMetadata.totalInstallments || 0);
             cur = Number(effectiveTx.creditCardMetadata.installmentNumber || 1);
         }
-
         if (!tot || tot <= 1 || !cur) {
             nonInstallmentTxs.push(effectiveTx);
             return;
@@ -702,32 +796,22 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
 
         const merchantKey = getCleanMerchantSignature(effectiveTx.desc || effectiveTx.description);
         const cardNum = String(effectiveTx.cardNumber || '');
-        const amt = Number(Number(effectiveTx.amount || 0).toFixed(2));
         const accKey = String(effectiveTx.accountId || 'acc');
+        const identity = installmentSeriesIdentity(effectiveTx, cur, tot);
 
-        // Agrupa tolerando diferença de centavos de arredondamento da 1ª parcela (até R$ 0,25)
-        let grp = installmentGroups.find(g =>
-            g.accKey === accKey &&
-            g.cardNumber === cardNum &&
-            g.merchantKey === merchantKey &&
-            g.tot === tot &&
-            Math.abs(g.sampleAmount - amt) <= 0.25 &&
-            !g.known.has(cur)
+        const compatible = installmentGroups.filter(g =>
+            g.accKey === accKey && g.cardNumber === cardNum &&
+            g.merchantKey === merchantKey && g.tot === tot &&
+            sameInstallmentSeries(g, identity)
         );
-
+        // N14: nunca descartar compra real. Se a série compatível já tem
+        // esta parcela, é outra compra (gêmea) — abre série nova e loga.
+        let grp = compatible.find(g => !g.known.has(cur));
         if (!grp) {
-            grp = installmentGroups.find(g =>
-                g.accKey === accKey &&
-                g.cardNumber === cardNum &&
-                g.merchantKey === merchantKey &&
-                g.tot === tot &&
-                Math.abs(g.sampleAmount - amt) <= 0.25
-            );
-        }
-
-        if (!grp) {
-            const roundedAmt = Math.round(amt);
-            const groupKey = `${accKey}_${cardNum}_${merchantKey}_${tot}_${roundedAmt}`;
+            if (compatible.length > 0) {
+                logServerWarn('pluggy_sync_installment_series_duplicate');
+            }
+            const groupKey = `${accKey}_${cardNum}_${merchantKey}_${tot}_${Math.round(identity.totalAmount * 100)}_${identity.purchaseDate.replace(/-/g, '') || 'nodate'}_${installmentGroups.length}`;
             grp = {
                 groupKey,
                 accKey,
@@ -737,21 +821,19 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
                 accountType: effectiveTx.accountType || 'CREDIT',
                 cardNumber: cardNum,
                 desc: effectiveTx.desc || effectiveTx.description,
-                cat: effectiveTx.pluggyCategory || effectiveTx.cat || 'Compras',
+                cat: effectiveTx.pluggyCategory || effectiveTx.cat || 'Outros',
                 tot,
-                sampleAmount: amt,
-                known: new Map() // curNumber -> tx
+                sampleAmount: identity.amount,
+                purchaseDate: identity.purchaseDate,
+                billId: identity.billId,
+                totalAmount: identity.totalAmount,
+                known: new Map()
             };
             installmentGroups.push(grp);
         }
-
-        if (!grp.known.has(cur)) {
-            grp.known.set(cur, effectiveTx);
-        }
-        // Parcelas 2..N possuem o valor base recorrente exato (sem os centavos de resto da 1ª parcela)
-        if (cur > 1) {
-            grp.sampleAmount = amt;
-        }
+        grp.known.set(cur, effectiveTx);
+        if (cur > 1) grp.sampleAmount = identity.amount;
+        if (!grp.purchaseDate && identity.purchaseDate) grp.purchaseDate = identity.purchaseDate;
     });
 
     const result = [...nonInstallmentTxs];
@@ -766,22 +848,17 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
             if (grp.known.has(i)) {
                 result.push(grp.known.get(i));
             } else {
-                const delta = i - sampleCur;
-                const targetMonth = shiftMonthKey(sampleMonth, delta);
+                const targetMonth = shiftMonthKey(sampleMonth, i - sampleCur);
                 const syntheticId = `syn_${grp.groupKey}_p${i}`;
-
                 const syntheticMeta = sampleTx.creditCardMetadata
-                    ? {
-                        ...sampleTx.creditCardMetadata,
-                        installmentNumber: i,
-                        totalInstallments: grp.tot,
-                        billForecastDate: `${targetMonth}-01`,
-                        billPostDate: null
-                    }
+                    ? { ...sampleTx.creditCardMetadata, installmentNumber: i, totalInstallments: grp.tot, billForecastDate: `${targetMonth}-01`, billPostDate: null, billId: null }
                     : undefined;
-
+                // N3: sintética é previsão em memória. Não herda raw_data/
+                // merchant/payment (CNPJ da âncora contaminava categoria) e
+                // carrega is_synthetic_gap_fill/cycle_month se um dia persistir.
+                const { raw_data, merchant_data, payment_data, ...sampleClean } = sampleTx;
                 result.push({
-                    ...sampleTx,
+                    ...sampleClean,
                     ...(syntheticMeta ? { creditCardMetadata: syntheticMeta } : {}),
                     id: syntheticId,
                     fitid: `pluggy_${syntheticId}`,
@@ -789,11 +866,21 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
                     rawDay: 1,
                     month: targetMonth,
                     cycleMonth: targetMonth,
+                    cycle_month: targetMonth,
                     day: 1,
                     inst: `${i}/${grp.tot}`,
+                    installment_number: i,
+                    total_installments: grp.tot,
+                    bill_id: null,
+                    billId: null,
                     amount: grp.sampleAmount,
                     desc: grp.desc,
+                    pluggyCategory: grp.cat,
+                    raw_data: null,
+                    merchant_data: null,
+                    payment_data: null,
                     isSyntheticGapFill: true,
+                    is_synthetic_gap_fill: true,
                     isAlreadyCycleAllocated: true,
                     closingDayUsed: Number(cardConfig?.closingDay || sampleTx.closingDayUsed || 2),
                     dueDayUsed: Number(cardConfig?.dueDay || sampleTx.dueDayUsed || 7)
@@ -1047,7 +1134,7 @@ function createPluggyRestClient(apiKey) {
                 try { parsed = JSON.parse(errTxt); } catch (_) {}
                 const errMsg = parsed?.message || errTxt || `HTTP ${res.status}`;
                 if (res.status === 429 || errMsg.toLowerCase().includes('quota') || errMsg.toLowerCase().includes('exceeded')) {
-                    console.warn(`[Pluggy] Cota excedida ao consultar contas para o item ${itemId}:`, errMsg);
+                    logServerWarn('pluggy_accounts_quota_exceeded');
                     return { results: [], quotaExceeded: true, message: errMsg };
                 }
                 throw new Error(`Falha ao buscar contas na Pluggy (${res.status}): ${errMsg}`);
@@ -1094,7 +1181,7 @@ async function waitForItemSync(pluggyClient, itemId, { previousUpdatedAt = null,
 
             if (st === 'UPDATING' || st === 'WAITING_USER_INPUT') {
                 jaViuStatusUpdating = true;
-                console.log(`[Pluggy Polling] Item ${itemId} confirmado em execução no banco (status: ${st})...`);
+                console.log(`[Pluggy Polling] Item confirmado em execução no banco (status: ${st})...`);
             }
 
             // 3. CONDIÇÃO REAL DE PARADA DO POLLING:
@@ -1102,23 +1189,23 @@ async function waitForItemSync(pluggyClient, itemId, { previousUpdatedAt = null,
             // status === 'UPDATED' E (lastUpdatedAt mudou OU comprovadamente passou por status intermediário UPDATING)
             const hasNewTimestamp = Boolean(currentUpdatedAt && previousUpdatedAt && currentUpdatedAt !== previousUpdatedAt);
             if (st === 'UPDATED' && (hasNewTimestamp || jaViuStatusUpdating)) {
-                console.log(`[Pluggy Polling] Item ${itemId} atualizado com novo snapshot do banco (${Date.now() - startTime}ms)! Anterior: ${previousUpdatedAt} -> Atual: ${currentUpdatedAt} (viuUpdating: ${jaViuStatusUpdating})`);
+                console.log(`[Pluggy Polling] Item atualizado com novo snapshot do banco (${Date.now() - startTime}ms, viuUpdating: ${jaViuStatusUpdating})`);
                 return { success: true, item: lastItem, newSnapshot: true };
             }
 
             // Se o banco reportar falha de login ou desatualizado, interrompe
             if (st === 'LOGIN_ERROR' || st === 'OUTDATED') {
-                console.warn(`[Pluggy Polling] Item ${itemId} encerrou com status ${st}. Prosseguindo com dados disponíveis.`);
+                console.warn(`[Pluggy Polling] Item encerrou com status ${st}. Prosseguindo com dados disponíveis.`);
                 return { success: false, status: st, item: lastItem };
             }
 
-            console.log(`[Pluggy Polling] Verificação em ${Date.now() - startTime}ms: status=${st}, lastUpdatedAt=${currentUpdatedAt}, anterior=${previousUpdatedAt}, viuUpdating=${jaViuStatusUpdating}`);
+            console.log(`[Pluggy Polling] Verificação em ${Date.now() - startTime}ms: status=${st}, viuUpdating=${jaViuStatusUpdating}`);
         }
 
         await sleep(pollInterval);
     }
 
-    console.warn(`[Pluggy Polling] Limite de ${maxWaitMs / 1000}s atingido aguardando item ${itemId}. Prosseguindo.`);
+    console.warn(`[Pluggy Polling] Limite de ${maxWaitMs / 1000}s atingido aguardando item. Prosseguindo.`);
     return { success: false, timeout: true, item: lastItem };
 }
 
@@ -1155,6 +1242,7 @@ async function fetchAllTransactionsV2(pluggyClientOrApiKey, accountId, { dateFro
     const headers = { 'Accept': 'application/json' };
     if (apiKey) headers['X-API-KEY'] = apiKey;
 
+    let cursorTruncated = false;
     async function runCursorLoop(useDateFilter) {
         let nextUrl = null;
         let pageCount = 0;
@@ -1177,6 +1265,7 @@ async function fetchAllTransactionsV2(pluggyClientOrApiKey, accountId, { dateFro
                 if (pageCount === 0 && useDateFilter && (dateFrom || dateTo)) {
                     return false; // Sinaliza para tentar sem filtro de data
                 }
+                cursorTruncated = true; // N9: coleta parcial, não silenciosa
                 break;
             }
 
@@ -1201,6 +1290,7 @@ async function fetchAllTransactionsV2(pluggyClientOrApiKey, accountId, { dateFro
             }
             pageCount++;
         } while (nextUrl && pageCount < 20);
+        if (nextUrl && pageCount >= 20) cursorTruncated = true;
 
         return true;
     }
@@ -1211,14 +1301,76 @@ async function fetchAllTransactionsV2(pluggyClientOrApiKey, accountId, { dateFro
             await runCursorLoop(false);
         }
     } catch (restErr) {
-        console.warn(`[Pluggy V2 REST] Aviso na coleta de transações para ${accountId}:`, restErr?.message || restErr);
+        cursorTruncated = true;
+        logServerError('pluggy_v2_transactions_failed', restErr);
     }
 
+    transactions.truncated = cursorTruncated;
     return transactions;
 }
 
+// N11: cofrinho Pluggy — reservedBalances (lista ou objeto) e
+// automaticallyInvestedBalance. Retorna null quando a Pluggy não informa
+// (diferente de zero confirmado), para não apagar valor conhecido.
+function extractPluggyVaultBalance(acc) {
+    if (!acc || acc.type === 'CREDIT') return null;
+    const bankData = acc.bankData || {};
+    const candidates = [];
+    const reserved = bankData.reservedBalances ?? acc.reservedBalances;
+    if (Array.isArray(reserved)) {
+        let sum = 0; let seen = false;
+        reserved.forEach(r => {
+            const v = Number(r?.balance ?? r?.amount ?? r?.value ?? (typeof r === 'number' ? r : NaN));
+            if (Number.isFinite(v)) { sum += v; seen = true; }
+        });
+        if (seen) candidates.push(sum);
+    } else if (reserved && typeof reserved === 'object') {
+        const v = Number(reserved.balance ?? reserved.amount ?? reserved.total ?? reserved.value);
+        if (Number.isFinite(v)) candidates.push(v);
+    } else if (typeof reserved === 'number' && Number.isFinite(reserved)) {
+        candidates.push(reserved);
+    }
+    const auto = Number(bankData.automaticallyInvestedBalance ?? acc.automaticallyInvestedBalance);
+    if (Number.isFinite(auto) && (bankData.automaticallyInvestedBalance != null || acc.automaticallyInvestedBalance != null)) {
+        candidates.push(auto);
+    }
+    if (candidates.length === 0) return null;
+    // reservedBalances e automaticallyInvestedBalance podem descrever o
+    // mesmo cofrinho: nunca somar os dois, vale o maior valor informado.
+    return Number(Math.max(0, ...candidates).toFixed(2));
+}
+
+function isSyntheticStatementRow(row) {
+    return Boolean(row?.is_synthetic_gap_fill || row?.isSyntheticGapFill ||
+        String(row?.fitid || '').startsWith('pluggy_syn_') ||
+        String(row?.id || '').startsWith('syn_'));
+}
+
+// N9: leitura paginada com ordem estável; PostgREST corta em 1.000 linhas
+// sem avisar. Retorna truncated=true se bater no teto de segurança.
+async function fetchPagedBankStatements(supabase, userId, selectCols, { pageSize = 1000, maxRows = 20000 } = {}) {
+    const rows = [];
+    let truncated = false;
+    let lastError = null;
+    for (let from = 0; from < maxRows; from += pageSize) {
+        const { data, error } = await supabase
+            .from('bank_statements')
+            .select(selectCols)
+            .eq('user_id', userId)
+            .order('id', { ascending: true })
+            .range(from, from + pageSize - 1);
+        if (error) { lastError = error; break; }
+        const page = Array.isArray(data) ? data : [];
+        rows.push(...page);
+        if (page.length < pageSize) break;
+        if (from + pageSize >= maxRows) truncated = true;
+    }
+    return { rows, truncated, error: lastError };
+}
+
 async function handler(req, res) {
-    // Configuração de cabeçalhos CORS restritos por origem confiável (OWASP A05)
+    const requestId = getRequestId(req, res);
+    // Configuração de cabeçalhos CORS restritos por allowlist fixa (OWASP A05)
     const cors = applySecureCors(req, res, {
         methods: 'POST,OPTIONS',
         headers: 'Content-Type, Authorization, X-Requested-With'
@@ -1235,19 +1387,23 @@ async function handler(req, res) {
     }
 
     let currentStep = 'init';
+    // N10: deadline global respeitando maxDuration=30 (vercel.json):
+    // reserva ~4s para gravações/resposta depois das etapas lentas.
+    const handlerDeadlineAt = Date.now() + 26000;
+    const partialErrors = [];
 
     try {
         const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
-        const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON;
         const PLUGGY_CLIENT_ID = process.env.PLUGGY_CLIENT_ID;
         const PLUGGY_CLIENT_SECRET = process.env.PLUGGY_CLIENT_SECRET;
 
         if (!PLUGGY_CLIENT_ID || !PLUGGY_CLIENT_SECRET) {
-            return res.status(500).json({
-                ok: false,
-                step: 'env_check',
-                error: 'Credenciais da Pluggy ausentes no servidor (PLUGGY_CLIENT_ID / PLUGGY_CLIENT_SECRET).',
-                erro: 'Credenciais da Pluggy ausentes no servidor (PLUGGY_CLIENT_ID / PLUGGY_CLIENT_SECRET).'
+            return sendGenericError(res, {
+                status: 500,
+                message: 'Configuração do servidor incompleta.',
+                requestId,
+                event: 'pluggy_sync_missing_pluggy_credentials',
+                extra: { step: 'env_check' }
             });
         }
 
@@ -1267,7 +1423,11 @@ async function handler(req, res) {
         const effectiveSyncMode = String(syncMode || (fullSync ? 'total' : 'delta')).toLowerCase();
 
         currentStep = 'supabase_auth';
-        const supabase = createSupabaseRestClient(SUPABASE_URL, SUPABASE_KEY, jwt);
+        // S5: cliente do usuário (anon + JWT, RLS ligado). A service_role
+        // só é usada dentro de verifyPluggyItemOwnership (pluggy_items)
+        // e na gravação do cache de CNPJ, nunca para ler/gravar dados
+        // do usuário neste endpoint.
+        const supabase = createUserSupabaseClient(SUPABASE_URL, jwt);
         const { data: authData, error: authError } = await supabase.auth.getUser(jwt);
         if (authError || !authData?.user) {
             return res.status(401).json({ ok: false, step: currentStep, error: 'Sessão inválida ou expirada', erro: 'Sessão inválida ou expirada' });
@@ -1294,7 +1454,7 @@ async function handler(req, res) {
             dbCards = [...settingsCards, ...relCards];
             dbBanks = [...settingsBanks, ...relBanks];
         } catch (dbCfgErr) {
-            console.warn('Aviso ao ler configuração de cartões no Supabase:', dbCfgErr?.message || dbCfgErr);
+            logServerError('pluggy_sync_load_card_configs_failed', dbCfgErr, requestId);
         }
 
         // Autenticação REST direta na Pluggy para obter apiKey
@@ -1305,8 +1465,9 @@ async function handler(req, res) {
             body: JSON.stringify({ clientId: PLUGGY_CLIENT_ID, clientSecret: PLUGGY_CLIENT_SECRET })
         });
         if (!pluggyAuthRes.ok) {
-            const pErrTxt = await pluggyAuthRes.text().catch(() => '');
-            throw new Error(`Falha na autenticação da Pluggy (${pluggyAuthRes.status}): ${pErrTxt}`);
+            const authErr = new Error('Falha na autenticação da Pluggy');
+            authErr.status = pluggyAuthRes.status;
+            throw authErr;
         }
         const { apiKey: pluggyApiKey } = await pluggyAuthRes.json();
         if (!pluggyApiKey) {
@@ -1348,7 +1509,7 @@ async function handler(req, res) {
             if (isMeuPluggyItem) {
                 // A API da Pluggy proíbe PATCH /items/{id} para conexões geradas no portal MeuPluggy (retorna HTTP 400 'MeuPluggy item cant be updated').
                 // Para conexões MeuPluggy, a atualização no banco é feita diretamente pelo portal do usuário via popup!
-                console.log(`[Pluggy] Item ${itemId} é gerenciado pelo MeuPluggy. O endpoint PATCH direto é restrito pelo provedor ("MeuPluggy item cant be updated"). Prosseguindo com a leitura direta dos dados mais recentes.`);
+                console.log('[Pluggy] Item gerenciado pelo MeuPluggy; leitura direta dos dados mais recentes.');
                 patchRes = {
                     ok: false,
                     status: 200,
@@ -1356,34 +1517,38 @@ async function handler(req, res) {
                 };
                 quotaNotice = 'Conexão MeuPluggy: dados lidos da versão mais recente disponível no portal.';
             } else if (isRecentEnough && !forceRefresh) {
-                console.log(`[Pluggy] Item ${itemId} já atualizado no banco há menos de 15 minutos (${new Date(itemData.lastUpdatedAt).toLocaleTimeString('pt-BR')}). Pulando PATCH para economizar cota.`);
+                console.log('[Pluggy] Item já atualizado no banco há menos de 15 minutos. Pulando PATCH para economizar cota.');
                 quotaNotice = 'O banco já estava na versão mais recente da Pluggy; extratos e saldos sincronizados com sucesso.';
             } else {
                 currentStep = 'pluggy_trigger_update';
-                console.log(`[Pluggy] Disparando PATCH /items/${itemId} para buscar novidades no banco real... (snapshot anterior: ${previousUpdatedAt})`);
+                console.log('[Pluggy] Disparando atualização do item no banco real...');
                 patchRes = await pluggyClient.updateItem(String(itemId));
 
                 if (patchRes.ok) {
                     patchTriggered = true;
-                    console.log(`[Pluggy] PATCH aceito para item ${itemId}. Iniciando espera de 4s e polling seguro...`);
-                    const pollRes = await waitForItemSync(pluggyClient, String(itemId), {
-                        previousUpdatedAt,
-                        maxWaitMs: 25000,
-                        initialDelayMs: 4000
-                    });
+                    console.log('[Pluggy] Atualização aceita; iniciando polling.');
+                    const pollBudgetMs = Math.max(0, Math.min(25000, handlerDeadlineAt - Date.now() - 10000));
+                    const pollRes = pollBudgetMs >= 1000
+                        ? await waitForItemSync(pluggyClient, String(itemId), {
+                            previousUpdatedAt,
+                            maxWaitMs: pollBudgetMs,
+                            initialDelayMs: Math.min(4000, Math.floor(pollBudgetMs / 4))
+                        })
+                        : { success: false, timeout: true, item: itemData };
+                    if (pollRes.timeout) partialErrors.push('pluggy_polling_timeout');
                     if (pollRes.item) itemData = pollRes.item;
                     bankRefreshed = Boolean(pollRes.success);
                 } else {
                     const msg = String(patchRes.message || patchRes.error || '');
-                    console.warn(`[Pluggy] PATCH /items/${itemId} retornou status ${patchRes.status}:`, msg);
+                    console.warn(`[Pluggy] Atualização do item retornou status ${patchRes.status}.`);
                     if (msg.toLowerCase().includes('quota') || patchRes.status === 429) {
-                        console.warn(`[Pluggy] Cota de refresh direto no banco atingida para ${itemId}. Prosseguindo com os dados mais recentes salvos na Pluggy sem erro.`);
+                        console.warn('[Pluggy] Cota de refresh direto atingida. Prosseguindo com os dados mais recentes.');
                         quotaNotice = 'Cota temporária de atualização direta do banco já utilizada recentemente. Sincronizando com a última versão disponível na Pluggy.';
                     } else if (msg.toLowerCase().includes('meupluggy')) {
-                        console.warn(`[Pluggy] Item ${itemId} é gerenciado pelo MeuPluggy e não permite PATCH externo. Leitura direta concluída.`);
+                        console.warn('[Pluggy] Item MeuPluggy não permite atualização externa. Leitura direta concluída.');
                         quotaNotice = 'Conexão MeuPluggy: dados lidos com sucesso.';
                     } else {
-                        console.warn(`[Pluggy] Aviso ao atualizar item ${itemId}:`, msg);
+                        console.warn('[Pluggy] Aviso ao atualizar item.');
                     }
                 }
             }
@@ -1427,7 +1592,7 @@ async function handler(req, res) {
                         creditBills = billsResp.results;
                     }
                 } catch (bErr) {
-                    console.warn(`Aviso ao buscar faturas da conta ${acc.id}:`, bErr?.message || bErr);
+                    logServerError('pluggy_sync_fetch_bills_failed', bErr, requestId);
                 }
             }
 
@@ -1468,9 +1633,10 @@ async function handler(req, res) {
                 rawAvailableLimit = Math.max(0, Number((rawCreditLimit - rawCreditUsed).toFixed(2)));
             }
 
-            // Saldo Reservado (Cofrinho / Caixinha): O controle de reserva é EXCLUSIVAMENTE manual pelo usuário
-            // no painel de Bancos. NUNCA captura automaticallyInvestedBalance ou saldos da conta corrente como reserva.
-            const nativeReserved = 0;
+            // N11: cofrinho informado pela Pluggy vai para
+            // pluggy_vault_balance; o manual do usuário é override na UI,
+            // nunca soma com este valor.
+            const nativeReserved = extractPluggyVaultBalance(acc);
 
             normalizedAccounts.push({
                 id: String(acc.id),
@@ -1482,9 +1648,11 @@ async function handler(req, res) {
                 creditLimitUsed: rawCreditUsed,
                 creditLimit: rawCreditLimit,
                 availableCreditLimit: rawAvailableLimit,
-                vaultBalance: isCredit ? 0 : Number(nativeReserved.toFixed(2)),
-                vault_balance: isCredit ? 0 : Number(nativeReserved.toFixed(2)),
-                hasReservedBalance: Boolean(acc.bankData?.hasReservedBalance || nativeReserved > 0),
+                vaultBalance: isCredit ? 0 : Number((nativeReserved || 0).toFixed(2)),
+                vault_balance: isCredit ? 0 : Number((nativeReserved || 0).toFixed(2)),
+                pluggyVaultBalance: isCredit ? null : nativeReserved,
+                pluggy_vault_balance: isCredit ? null : nativeReserved,
+                hasReservedBalance: Boolean(acc.bankData?.hasReservedBalance || (nativeReserved || 0) > 0),
                 reservedBalances: acc.bankData?.reservedBalances || null,
                 bankData: acc.bankData || null,
                 balanceDueDate: acc.creditData?.balanceDueDate || null,
@@ -1514,8 +1682,9 @@ async function handler(req, res) {
 
             try {
                 txResults = await fetchAllTransactionsV2(pluggyClient, String(acc.id), { dateFrom, dateTo });
+                if (txResults.truncated) partialErrors.push(`transactions_truncated:${String(acc.id).slice(0, 8)}`);
             } catch (v2Err) {
-                console.warn(`[Pluggy Sync] Falha ao coletar transações v2 para conta ${acc.id}:`, v2Err?.message || v2Err);
+                logServerError('pluggy_sync_fetch_transactions_failed', v2Err, requestId);
                 txResults = [];
             }
 
@@ -1635,6 +1804,9 @@ async function handler(req, res) {
                     inst: instLabel,
                     status: String(t.status || 'POSTED'),
                     pluggyCategory: catName,
+                    categorySource: null,
+                    category_source: null,
+                    rawPluggyCategory: t.category || null,
                     isCreditCardTx: isCredit,
                     // Campos estruturados completos e payload bruto íntegro
                     raw_data: t,
@@ -1683,16 +1855,20 @@ async function handler(req, res) {
                 });
             }
             } catch (accErr) {
-                console.warn(`[Pluggy Sync] Erro ao processar conta ${acc?.id}:`, accErr?.message || accErr);
+                partialErrors.push(`account:${String(acc?.id || '').slice(0, 8)}`);
+                logServerError('pluggy_sync_process_account_failed', accErr, requestId);
             }
         }));
 
-        // Enriquecimento automático de categoria via CNPJ + CNAE (BrasilAPI + cache Supabase)
+        // Enriquecimento de categoria: precedência única (N1/N7/N8) —
+        // descrição forte > marketplace > CNPJ não-intermediário sobre
+        // categoria genérica > Pluggy > Outros/Transferências.
+        let categorizationTruncated = false;
         try {
             const allCollected = [...bankAccountTransactions, ...cardStatementTransactions];
             const cnpjsToResolve = [];
             allCollected.forEach(tx => {
-                if (!tx || tx.type !== 'expense') return;
+                if (!tx || tx.type !== 'expense' || tx.isSyntheticGapFill) return;
                 const cnpj = extractCnpjFromPluggyTx(tx);
                 if (cnpj) {
                     tx._extractedCnpj = cnpj;
@@ -1700,26 +1876,41 @@ async function handler(req, res) {
                 }
             });
 
+            let cnpjCategories = new Map();
             if (cnpjsToResolve.length > 0) {
-                const cnpjCategories = await resolveCategoriesByCnpj(cnpjsToResolve, {
+                const detailed = await resolveCategoriesByCnpjDetailed(cnpjsToResolve, {
                     supabaseUrl: sanitizeEnvUrl(SUPABASE_URL),
                     serviceKey: sanitizeEnvSecret(process.env.SUPABASE_SERVICE_ROLE_KEY, ''),
                     anonKey: sanitizeEnvSecret(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY, DEFAULT_SUPABASE_ANON),
-                    authHeader: req.headers?.authorization
+                    authHeader: req.headers?.authorization,
+                    // N10: não estourar o maxDuration=30 do sync.
+                    deadlineMs: Math.max(0, Math.min(12000, handlerDeadlineAt - Date.now() - 6000))
                 });
-                {
-                    allCollected.forEach(tx => {
-                        if (!tx || !tx._extractedCnpj) return;
-                        const resolvedCat = cnpjCategories.get(tx._extractedCnpj);
-                        if (resolvedCat && resolvedCat !== 'Outros') {
-                            tx.pluggyCategory = resolvedCat;
-                        }
-                        delete tx._extractedCnpj;
-                    });
+                cnpjCategories = detailed.categories;
+                if (detailed.truncated) {
+                    categorizationTruncated = true;
+                    partialErrors.push('cnpj_categorization_truncated');
                 }
             }
+            allCollected.forEach(tx => {
+                if (!tx) return;
+                const resolved = resolveCategory({
+                    desc: tx.desc,
+                    pluggyMappedCategory: tx.pluggyCategory,
+                    cnpj: tx._extractedCnpj || '',
+                    cnpjCategory: tx._extractedCnpj ? cnpjCategories.get(tx._extractedCnpj) : '',
+                    currentCategory: tx.pluggyCategory,
+                    categorySource: tx.categorySource,
+                    isExpense: tx.type === 'expense'
+                });
+                tx.pluggyCategory = resolved.category;
+                tx.categorySource = resolved.source;
+                tx.category_source = resolved.source;
+                delete tx._extractedCnpj;
+            });
         } catch (cnpjErr) {
-            console.warn('[Pluggy Sync] Aviso no enriquecimento por CNPJ:', cnpjErr?.message || cnpjErr);
+            partialErrors.push('cnpj_categorization_error');
+            logServerError('pluggy_sync_cnpj_enrichment_failed', cnpjErr, requestId);
         }
 
         // Determina a configuração de ciclo primária dos cartões para alocar os pagamentos de fatura da conta BANK
@@ -1751,10 +1942,14 @@ async function handler(req, res) {
         // 1. Saldo fixo do Cofre/Reservas (GRUPO 4 - VAULT_TX) por conta bancária
         // 2. Conciliação de Faturas por Ciclo (Compras + Parcelas - Estornos - Antecipações / Pagamentos Pós-Virada)
         // =========================================================================
-        // Saldo Reservado (Cofrinho / Caixinha): Gerenciado EXCLUSIVAMENTE pelo usuário na UI, sem inventar valores
+        // N11: mantém o cofrinho Pluggy importado (manual é override na UI).
         normalizedAccounts.forEach(acc => {
-            acc.vaultBalance = 0;
-            acc.vault_balance = 0;
+            if (acc.type === 'CREDIT') {
+                acc.vaultBalance = 0;
+                acc.vault_balance = 0;
+                acc.pluggyVaultBalance = null;
+                acc.pluggy_vault_balance = null;
+            }
         });
 
         // Para cada conta de cartão (CREDIT), executa o motor homologado `calculateHomologatedCardBills`
@@ -1765,18 +1960,78 @@ async function handler(req, res) {
         const healedDbStmts = [];
 
         let existingStoredStatements = [];
-        if (creditAccounts.length > 0 && user?.id) {
-            try {
-                const { data: storedRows } = await supabase
-                    .from('bank_statements')
-                    .select('fitid, bank_id, month, day, type, description, raw_description, amount, tx_group, show_on_home, account_type, is_credit_card_tx, pluggy_category, raw_data, purchase_date, transferred_at, installment_number, total_installments, bill_id, merchant_data, payment_data, pluggy_status')
-                    .eq('user_id', user.id);
-                if (Array.isArray(storedRows)) {
-                    existingStoredStatements = storedRows;
-                }
-            } catch (histErr) {
-                console.warn('[PluggySync] Aviso ao carregar histórico de extratos:', histErr?.message || histErr);
+        let historyTruncated = false;
+        if (user?.id) {
+            const selectCols = 'id, fitid, bank_id, month, day, type, description, raw_description, amount, tx_group, show_on_home, account_type, is_credit_card_tx, pluggy_category, category_source, is_synthetic_gap_fill, cycle_month, raw_data, purchase_date, transferred_at, installment_number, total_installments, bill_id, merchant_data, payment_data, pluggy_status';
+            let paged = await fetchPagedBankStatements(supabase, user.id, selectCols);
+            if (paged.error) {
+                // Migration 009 ainda não aplicada: lê sem as colunas novas
+                // e sinaliza, em vez de fingir histórico vazio.
+                partialErrors.push('bank_statements_new_columns_unavailable');
+                paged = await fetchPagedBankStatements(supabase, user.id,
+                    selectCols.replace('category_source, is_synthetic_gap_fill, cycle_month, ', ''));
             }
+            if (paged.error) partialErrors.push('bank_statements_history_error');
+            existingStoredStatements = paged.rows;
+            historyTruncated = paged.truncated;
+            if (historyTruncated) partialErrors.push('bank_statements_history_truncated');
+        }
+
+        // N8: trava manual gravada vence qualquer recategorização do sync.
+        const manualByFitid = new Map();
+        existingStoredStatements.forEach(row => {
+            if (row && isManualCategorySource(row.category_source) && row.fitid) {
+                manualByFitid.set(`${row.bank_id}|${row.fitid}`, row);
+            }
+        });
+        [...cardStatementTransactions, ...bankAccountTransactions].forEach(tx => {
+            const bankId = `bank_pluggy_${String(tx.accountId || '').slice(0, 8)}`;
+            const manual = manualByFitid.get(`${bankId}|${tx.fitid}`);
+            if (manual && manual.pluggy_category) {
+                tx.pluggyCategory = manual.pluggy_category;
+                tx.categorySource = 'manual';
+                tx.category_source = 'manual';
+            }
+        });
+
+        // N3: sintética legada persistida é apagada quando a parcela real
+        // correspondente já existe (fresca ou gravada). As demais ficam
+        // fora da análise (frontend) até a real chegar.
+        let syntheticsDeleted = 0;
+        try {
+            const realKeys = new Set();
+            const keyOf = (bankId, month, amount, desc) =>
+                `${bankId}|${month}|${Number(amount || 0).toFixed(2)}|${getCleanMerchantSignature(desc)}`;
+            existingStoredStatements.forEach(row => {
+                if (row && !isSyntheticStatementRow(row)) {
+                    realKeys.add(keyOf(row.bank_id, row.month, row.amount, row.description));
+                }
+            });
+            [...cardStatementTransactions, ...bankAccountTransactions].forEach(tx => {
+                if (!tx.isSyntheticGapFill) {
+                    realKeys.add(keyOf(`bank_pluggy_${String(tx.accountId || '').slice(0, 8)}`,
+                        tx.cycleMonth || tx.month, tx.amount, tx.desc));
+                }
+            });
+            const obsoleteIds = existingStoredStatements
+                .filter(row => row && row.id != null && isSyntheticStatementRow(row) &&
+                    realKeys.has(keyOf(row.bank_id, row.cycle_month || row.month, row.amount, row.description)))
+                .map(row => row.id);
+            for (let i = 0; i < obsoleteIds.length; i += 100) {
+                const chunk = obsoleteIds.slice(i, i + 100);
+                const { error: delErr } = await supabase
+                    .from('bank_statements').delete()
+                    .eq('user_id', user.id).in('id', chunk);
+                if (delErr) partialErrors.push('synthetic_cleanup_error');
+                else syntheticsDeleted += chunk.length;
+            }
+            if (obsoleteIds.length > 0) {
+                const obsoleteSet = new Set(obsoleteIds.map(String));
+                existingStoredStatements = existingStoredStatements.filter(r => !obsoleteSet.has(String(r.id)));
+            }
+        } catch (synErr) {
+            partialErrors.push('synthetic_cleanup_error');
+            logServerError('pluggy_sync_synthetic_cleanup_failed', synErr, requestId);
         }
 
         const freshCardFitids = new Set(cardStatementTransactions.map(t => String(t.fitid || '')));
@@ -1832,7 +2087,7 @@ async function handler(req, res) {
             existingStoredStatements.forEach(row => {
                 if (!row || String(row.bank_id || '') !== expectedBankId) return;
                 const fit = String(row.fitid || '');
-                if (!fit || freshCardFitids.has(fit) || fit.startsWith('pluggy_syn_')) return;
+                if (!fit || freshCardFitids.has(fit) || isSyntheticStatementRow(row)) return;
 
                 const ccMeta = row.raw_data?.creditCardMetadata || null;
                 const reconstructed = {
@@ -1857,7 +2112,9 @@ async function handler(req, res) {
                     transferred_at: row.transferred_at || row.purchase_date || null,
                     installment_number: row.installment_number ?? null,
                     total_installments: row.total_installments ?? null,
-                    pluggyCategory: row.pluggy_category || 'Compras',
+                    pluggyCategory: row.pluggy_category || 'Outros',
+                    categorySource: row.category_source || null,
+                    category_source: row.category_source || null,
                     raw_data: row.raw_data || null,
                     merchant_data: row.merchant_data || null,
                     payment_data: row.payment_data || null,
@@ -1991,14 +2248,21 @@ async function handler(req, res) {
                     finance_charges: b.finance_charges || null,
                     updated_at: spTimestamp
                 }));
-                await supabase.from('credit_bills').upsert(creditBillRows, { onConflict: 'id' });
+                const { error: cbUpsertErr } = await supabase.from('credit_bills').upsert(creditBillRows, { onConflict: 'user_id,id' });
+                if (cbUpsertErr) {
+                    partialErrors.push('credit_bills_upsert_error');
+                    logServerError('pluggy_sync_save_credit_bills_failed', cbUpsertErr, requestId);
+                }
             } catch (cbErr) {
-                console.warn('Aviso ao gravar credit_bills diretamente na sincronização:', cbErr?.message || cbErr);
+                partialErrors.push('credit_bills_upsert_error');
+                logServerError('pluggy_sync_save_credit_bills_failed', cbErr, requestId);
             }
         }
 
-        // Gravação direta idempotente na tabela public.bank_statements (todas as transações com raw_data e campos estruturados)
-        const allStmtsToSave = [...cardStatementTransactions, ...bankAccountTransactions, ...healedDbStmts];
+        // Gravação idempotente em bank_statements. N3: sintéticas NÃO são
+        // persistidas (previsão em memória; a real chega pelo Pluggy).
+        const allStmtsToSave = [...cardStatementTransactions, ...bankAccountTransactions, ...healedDbStmts]
+            .filter(tx => tx && !tx.isSyntheticGapFill && !isSyntheticStatementRow(tx));
         if (allStmtsToSave.length > 0 && user?.id) {
             try {
                 const stmtRows = allStmtsToSave.map(s => ({
@@ -2014,7 +2278,10 @@ async function handler(req, res) {
                     show_on_home: Boolean(s.show_on_home),
                     account_type: String(s.accountType || (s.isCreditCardTx ? 'CREDIT' : 'BANK')),
                     is_credit_card_tx: Boolean(s.isCreditCardTx),
-                    pluggy_category: String(s.pluggyCategory || 'Compras'),
+                    pluggy_category: String(s.pluggyCategory || 'Outros'),
+                    category_source: s.categorySource || s.category_source || null,
+                    is_synthetic_gap_fill: false,
+                    cycle_month: String(s.cycleMonth || s.cycle_month || s.month || nowSp.month),
                     raw_data: s.raw_data || null,
                     raw_description: s.raw_description || null,
                     purchase_date: s.purchase_date || null,
@@ -2051,28 +2318,49 @@ async function handler(req, res) {
                             ignoreDuplicates: false
                         });
                     if (upsertErr) {
-                        console.error(`[PluggySync] Erro no chunk ${Math.floor(i / CHUNK_SIZE) + 1}:`, upsertErr.message || upsertErr);
+                        // Sem migration 014 as colunas novas quebram o upsert:
+                        // tenta sem elas e sinaliza erro parcial (N9), nunca
+                        // responde ok silencioso sem gravar.
+                        const stripped = chunk.map(({ category_source, is_synthetic_gap_fill, cycle_month, ...rest }) => rest);
+                        const { error: retryErr } = await supabase
+                            .from('bank_statements')
+                            .upsert(stripped, { onConflict: 'user_id,bank_id,fitid', ignoreDuplicates: false });
+                        partialErrors.push(retryErr ? 'bank_statements_upsert_error' : 'bank_statements_new_columns_unavailable');
+                        logServerError('pluggy_sync_save_statements_chunk_failed', retryErr || upsertErr, requestId);
                     }
                 }
             } catch (bsErr) {
-                console.warn('Aviso ao gravar bank_statements diretamente:', bsErr?.message || bsErr);
+                partialErrors.push('bank_statements_upsert_error');
+                logServerError('pluggy_sync_save_statements_failed', bsErr, requestId);
             }
         }
 
-        // Atualização dos saldos em public.banks
+        // Atualização dos saldos em public.banks (inclui cofrinho Pluggy)
         for (const acc of normalizedAccounts) {
+            const isCredit = acc.type === 'CREDIT';
+            const basePatch = {
+                pluggy_direct_balance: isCredit ? 0 : Number(acc.balance || 0),
+                updated_at: spTimestamp
+            };
             try {
-                const isCredit = acc.type === 'CREDIT';
-                await supabase
+                let { error: bankErr } = await supabase
                     .from('banks')
-                    .update({
-                        pluggy_direct_balance: isCredit ? 0 : Number(acc.balance || 0),
-                        updated_at: spTimestamp
-                    })
+                    .update(isCredit || acc.pluggy_vault_balance == null
+                        ? basePatch
+                        : { ...basePatch, pluggy_vault_balance: Number(acc.pluggy_vault_balance) })
                     .eq('user_id', user.id)
                     .eq('pluggy_account_id', String(acc.id));
+                if (bankErr && acc.pluggy_vault_balance != null) {
+                    partialErrors.push('pluggy_vault_column_unavailable');
+                    ({ error: bankErr } = await supabase
+                        .from('banks').update(basePatch)
+                        .eq('user_id', user.id)
+                        .eq('pluggy_account_id', String(acc.id)));
+                }
+                if (bankErr) partialErrors.push('banks_update_error');
             } catch (bErr) {
-                console.warn('Aviso ao atualizar saldo do banco:', bErr?.message);
+                partialErrors.push('banks_update_error');
+                logServerError('pluggy_sync_update_bank_balance_failed', bErr, requestId);
             }
         }
 
@@ -2099,6 +2387,12 @@ async function handler(req, res) {
         currentStep = 'done';
         return res.status(200).json({
             ok: true,
+            // N9: truncamento/erro parcial explícitos, nunca ok silencioso.
+            partial: partialErrors.length > 0,
+            partialErrors: Array.from(new Set(partialErrors)),
+            truncated: Boolean(historyTruncated || categorizationTruncated ||
+                partialErrors.some(e => e.includes('truncated'))),
+            syntheticsDeleted,
             syncMode: effectiveSyncMode,
             item: {
                 id: String(itemData.id),
@@ -2123,7 +2417,7 @@ async function handler(req, res) {
             rawDebugPayload: rawDebugPayload
         });
     } catch (error) {
-        console.error(`[pluggy-sync error at ${currentStep}]:`, error);
+        logServerError(`pluggy_sync_failed_${currentStep}`, error, requestId);
         const errMsg = String(error?.message || '');
         if (errMsg.toLowerCase().includes('quota') || errMsg.toLowerCase().includes('exceeded')) {
             console.warn('[Pluggy] Cota atingida capturada com segurança no handler. Devolvendo resposta estável.');
@@ -2139,11 +2433,11 @@ async function handler(req, res) {
                 creditBills: []
             });
         }
-        return res.status(500).json({
-            ok: false,
-            step: currentStep,
-            error: error?.message || 'Erro interno ao sincronizar dados da Pluggy',
-            erro: 'Erro ao sincronizar dados da Pluggy: ' + (error?.message || 'Erro interno')
+        return sendGenericError(res, {
+            status: 500,
+            message: 'Erro interno ao sincronizar dados bancários.',
+            requestId,
+            extra: { step: currentStep, partialErrors }
         });
     }
 }
@@ -2170,4 +2464,10 @@ module.exports.calculateHomologatedCardBills = calculateHomologatedCardBills;
 module.exports.doesBankPaymentBelongToCreditAccount = doesBankPaymentBelongToCreditAccount;
 module.exports.fetchAllTransactionsV2 = fetchAllTransactionsV2;
 module.exports.createSupabaseRestClient = createSupabaseRestClient;
+module.exports.createUserSupabaseClient = createUserSupabaseClient;
+module.exports.createServiceSupabaseClient = createServiceSupabaseClient;
 module.exports.createPluggyRestClient = createPluggyRestClient;
+module.exports.extractPluggyVaultBalance = extractPluggyVaultBalance;
+module.exports.fetchPagedBankStatements = fetchPagedBankStatements;
+module.exports.isSyntheticStatementRow = isSyntheticStatementRow;
+module.exports.installmentSeriesIdentity = installmentSeriesIdentity;

@@ -4,15 +4,15 @@ const parseExpense = require('../api/parse-expense.js');
 
 test('parse-expense bloqueia CORS proibido, método inválido e requisição sem token JWT', async () => {
     const res403 = createMockRes();
-    await parseExpense({ method: 'POST', headers: { origin: 'https://evil.com', host: 'finan.app' }, body: {} }, res403);
+    await parseExpense({ method: 'POST', headers: { origin: 'https://evil.com', host: 'controledefinancas.vercel.app' }, body: {} }, res403);
     assert.equal(res403.statusCode, 403);
 
     const res405 = createMockRes();
-    await parseExpense({ method: 'GET', headers: { origin: 'https://finan.app', host: 'finan.app' } }, res405);
+    await parseExpense({ method: 'GET', headers: { origin: 'https://controledefinancas.vercel.app', host: 'controledefinancas.vercel.app' } }, res405);
     assert.equal(res405.statusCode, 405);
 
     const res401 = createMockRes();
-    await parseExpense({ method: 'POST', headers: { origin: 'https://finan.app', host: 'finan.app' }, body: { textNote: 'cafe 10' } }, res401);
+    await parseExpense({ method: 'POST', headers: { origin: 'https://controledefinancas.vercel.app', host: 'controledefinancas.vercel.app' }, body: { textNote: 'cafe 10' } }, res401);
     assert.equal(res401.statusCode, 401);
 });
 
@@ -77,3 +77,43 @@ function createMockRes() {
         end() { return this; }
     };
 }
+
+test('validateParsedExpenseJson rejeita data impossível e valor ambíguo "1.234" (P2)', () => {
+    assert.throws(
+        () => parseExpense.validateParsedExpenseJson({ valor: 10, descricao: 'x', categoria: 'Outros', data: '2026-02-30' }),
+        /Data extraída inválida/
+    );
+    assert.throws(
+        () => parseExpense.validateParsedExpenseJson({ valor: '1.234', descricao: 'x', categoria: 'Outros', data: '2026-12-05' }),
+        /Valor extraído inválido/
+    );
+    assert.equal(parseExpense.parseValorValue('1.234,56'), 1234.56);
+    assert.equal(parseExpense.parseValorValue('48.90'), 48.9);
+    assert.equal(parseExpense.parseValorValue('R$ 1.234,56'), 1234.56);
+    assert.ok(Number.isNaN(parseExpense.parseValorValue('1.234')));
+});
+
+test('resolveGeminiApiKey não usa a chave do servidor sem opt-in explícito (S8)', () => {
+    const serverKey = 'AIza' + 's'.repeat(30);
+    // Sem opt-in: nenhuma chave (antes caía na do servidor).
+    assert.equal(parseExpense.resolveGeminiApiKey({
+        userKeyHeader: '', userId: 'user-1',
+        env: { GEMINI_API_KEY: serverKey }
+    }).apiKey, '');
+    // Com opt-in e sem dono definido: usa a do servidor.
+    assert.equal(parseExpense.resolveGeminiApiKey({
+        userKeyHeader: '', userId: 'user-1',
+        env: { GEMINI_API_KEY: serverKey, ALLOW_SERVER_GEMINI_KEY: 'true' }
+    }).source, 'server');
+    // Com dono definido: só o dono usa.
+    assert.equal(parseExpense.resolveGeminiApiKey({
+        userKeyHeader: '', userId: 'outro',
+        env: { GEMINI_API_KEY: serverKey, ALLOW_SERVER_GEMINI_KEY: 'true', GEMINI_SERVER_KEY_OWNER_ID: 'dono' }
+    }).apiKey, '');
+    // Chave do usuário sempre vence.
+    const userKey = 'AIza' + 'u'.repeat(30);
+    assert.equal(parseExpense.resolveGeminiApiKey({
+        userKeyHeader: userKey, userId: 'user-1',
+        env: { GEMINI_API_KEY: serverKey, ALLOW_SERVER_GEMINI_KEY: 'true' }
+    }).apiKey, userKey);
+});

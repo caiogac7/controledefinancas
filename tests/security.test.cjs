@@ -30,25 +30,55 @@ test('CORS bloqueia origem maliciosa e nunca emite Access-Control-Allow-Origin *
     assert.equal(res.headers['Vary'], 'Origin');
 });
 
-test('CORS permite domínio oficial, localhost e same-origin derivado do Host', () => {
-    for (const origin of [
-        'https://controledefinancas.vercel.app',
-        'http://localhost:3000',
-        'https://preview-abc123.vercel.app'
-    ]) {
-        const req = {
-            headers: {
-                origin,
-                'x-forwarded-host': 'preview-abc123.vercel.app',
-                'x-forwarded-proto': 'https'
-            }
-        };
-        const res = createMockRes();
-        const result = applySecureCors(req, res);
+test('CORS S9: allowlist fixa + env; localhost só fora de produção; Host não deriva origem', () => {
+    const prev = {
+        NODE_ENV: process.env.NODE_ENV,
+        VERCEL_ENV: process.env.VERCEL_ENV,
+        ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
+        VERCEL_URL: process.env.VERCEL_URL
+    };
+    const restore = () => {
+        for (const [k, v] of Object.entries(prev)) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+    };
+    try {
+        // Produção: domínio oficial ok; localhost e origem derivada do
+        // Host/X-Forwarded-Host (controlados pelo cliente) negados.
+        process.env.VERCEL_ENV = 'production';
+        delete process.env.ALLOWED_ORIGINS;
+        delete process.env.VERCEL_URL;
+        for (const [origin, expected] of [
+            ['https://controledefinancas.vercel.app', true],
+            ['https://controledefinancas-alpha.vercel.app', true],
+            ['http://localhost:3000', false],
+            ['http://127.0.0.1:3000', false],
+            ['https://preview-abc123.vercel.app', false]
+        ]) {
+            const req = { headers: { origin, 'x-forwarded-host': 'preview-abc123.vercel.app', 'x-forwarded-proto': 'https' } };
+            const res = createMockRes();
+            assert.equal(applySecureCors(req, res).allowed, expected, origin);
+        }
 
-        assert.equal(result.allowed, true);
-        assert.equal(res.headers['Access-Control-Allow-Origin'], origin);
-        assert.equal(res.headers['Access-Control-Allow-Credentials'], 'true');
+        // Origem extra só via ALLOWED_ORIGINS (env do servidor).
+        process.env.ALLOWED_ORIGINS = 'https://app.exemplo.com, https://outro.exemplo.com';
+        const resEnv = createMockRes();
+        assert.equal(applySecureCors({ headers: { origin: 'https://app.exemplo.com' } }, resEnv).allowed, true);
+        assert.equal(resEnv.headers['Access-Control-Allow-Origin'], 'https://app.exemplo.com');
+
+        // Host injetado pela plataforma (VERCEL_URL) é permitido.
+        delete process.env.ALLOWED_ORIGINS;
+        process.env.VERCEL_URL = 'preview-abc123.vercel.app';
+        assert.equal(applySecureCors({ headers: { origin: 'https://preview-abc123.vercel.app' } }, createMockRes()).allowed, true);
+        delete process.env.VERCEL_URL;
+
+        // Fora de produção, localhost volta a ser permitido.
+        delete process.env.VERCEL_ENV;
+        process.env.NODE_ENV = 'development';
+        assert.equal(applySecureCors({ headers: { origin: 'http://localhost:3000' } }, createMockRes()).allowed, true);
+    } finally {
+        restore();
     }
 });
 

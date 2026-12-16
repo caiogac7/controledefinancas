@@ -13,7 +13,10 @@
     'use strict';
 
     function round2(n) {
-        return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+        const v = Number(n || 0);
+        if (!Number.isFinite(v)) return 0;
+        const c = Math.round((Math.abs(v) + 1e-9) * 100);
+        return (v < 0 ? -c : c) / 100 || 0;
     }
 
     function escapeSafe(str) {
@@ -66,73 +69,181 @@
         return true;
     }
 
-    function computeNextMonthPreview(nextMonthTxs = [], nextMonthKey = '', nextMonthLabel = '') {
+    const toCentsNm = (n) => {
+        const v = Number(n || 0);
+        if (!Number.isFinite(v)) return 0;
+        const c = Math.round((Math.abs(v) + 1e-9) * 100);
+        return v < 0 ? -c : c;
+    };
+    const fromCentsNm = (c) => (Math.round(Number(c || 0)) || 0) / 100;
+
+    function billAmountsNm(t) {
+        const core = (typeof window !== 'undefined' && (window.FinanCore || window.FinanceCore)) || null;
+        if (core && typeof core.getConsolidatedBillAmounts === 'function') return core.getConsolidatedBillAmounts(t);
+        const totalC = Math.max(0, toCentsNm(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0));
+        let paidC = Math.min(totalC, Math.max(0, toCentsNm(t.paid_amount ?? t.paidAmount ?? (t.paid ? fromCentsNm(totalC) : 0))));
+        const rawPend = t.pending_amount ?? t.pendingAmount;
+        let pendC = (rawPend != null && Number.isFinite(Number(rawPend)) && Number(rawPend) >= 0)
+            ? Math.min(totalC, toCentsNm(rawPend)) : totalC - paidC;
+        if (paidC > 0 && pendC <= 5) { pendC = 0; paidC = totalC; }
+        return { total: fromCentsNm(totalC), paid: fromCentsNm(paidC), pending: fromCentsNm(pendC) };
+    }
+
+    function resolveAccumulatedNm(preview, nextMonthKey, options) {
+        // 1) projeção do motor único (computeMonthlyProjection)
+        const proj = options.projection || null;
+        if (proj && Array.isArray(proj.months)) {
+            const entry = proj.months.find(m => m && m.monthKey === nextMonthKey);
+            if (entry && Number.isFinite(Number(entry.accumulatedBalance))) {
+                return { accumulatedBalance: round2(entry.accumulatedBalance), accumulatedSource: 'monthly_projection' };
+            }
+        }
+        // 2) valor direto / saldo acumulado no fim do mês anterior + resultado do mês
+        if (options.accumulatedBalance != null && Number.isFinite(Number(options.accumulatedBalance))) {
+            return { accumulatedBalance: round2(options.accumulatedBalance), accumulatedSource: 'provided' };
+        }
+        if ((options.startingBalance ?? options.priorAccumulatedBalance) != null && Number.isFinite(Number(options.startingBalance ?? options.priorAccumulatedBalance))) {
+            const start = Number(options.startingBalance ?? options.priorAccumulatedBalance);
+            return { accumulatedBalance: fromCentsNm(toCentsNm(start) + toCentsNm(preview.monthResult)), accumulatedSource: 'prior_balance_plus_result' };
+        }
+        // 3) saldo atual + pendências do mês corrente + pendências do próximo mês
+        if (options.currentBalance != null && Number.isFinite(Number(options.currentBalance))) {
+            let currentPendingNetC = null;
+            if (options.currentMonthPendingNet != null && Number.isFinite(Number(options.currentMonthPendingNet))) {
+                currentPendingNetC = toCentsNm(options.currentMonthPendingNet);
+            } else if (Array.isArray(options.currentMonthTxs)) {
+                const cur = computeNextMonthPreview(options.currentMonthTxs, options.currentMonthKey || '', '', {});
+                currentPendingNetC = toCentsNm(cur.pendingIncome) - toCentsNm(cur.pendingExpense);
+            }
+            if (currentPendingNetC !== null) {
+                const accC = toCentsNm(options.currentBalance) + currentPendingNetC +
+                    toCentsNm(preview.pendingIncome) - toCentsNm(preview.pendingExpense);
+                return { accumulatedBalance: fromCentsNm(accC), accumulatedSource: 'current_balance_plus_pending' };
+            }
+        }
+        return { accumulatedBalance: null, accumulatedSource: null };
+    }
+
+    /**
+     * F2: netBalance/monthResult = resultado DO mês (receitas - despesas totais);
+     * accumulatedBalance = saldo acumulado previsto (motor/saldo anterior), ou null
+     * quando não há base — nunca disfarça resultado de saldo.
+     * Compromisso (installments/fixed/cardsBillTotal/commitmentPct) só com pendências;
+     * fatura pelo pendente. Totais *All preservam o total cheio p/ conferência.
+     * options: { activeBankIds|banks (F3), excludedBankIds, projection,
+     *   startingBalance|priorAccumulatedBalance, currentBalance+currentMonthTxs|currentMonthPendingNet }
+     */
+    function computeNextMonthPreview(nextMonthTxs = [], nextMonthKey = '', nextMonthLabel = '', options = {}) {
+        const opts = (options && typeof options === 'object') ? options : {};
+        let scopeIds = null;
+        if (opts.activeBankIds != null) {
+            scopeIds = new Set((opts.activeBankIds instanceof Set ? Array.from(opts.activeBankIds) : opts.activeBankIds).map(String));
+        } else if (Array.isArray(opts.banks) && opts.banks.length > 0) {
+            const core = (typeof window !== 'undefined' && (window.FinanCore || window.FinanceCore)) || null;
+            scopeIds = core && typeof core.resolveIncludedBankIds === 'function'
+                ? core.resolveIncludedBankIds(opts.banks, opts)
+                : new Set(opts.banks.filter(b => b && b.includeInTotal !== false).map(b => String(b.id)));
+        }
+        const excludedIds = new Set((Array.isArray(opts.excludedBankIds) ? opts.excludedBankIds : []).map(String));
         const list = (Array.isArray(nextMonthTxs) ? nextMonthTxs : []).filter(isOperationalPreviewEntry);
-        let totalIncome = 0;
-        let totalExpense = 0;
-        let installmentsCount = 0;
-        let installmentsTotal = 0;
-        let fixedCount = 0;
-        let fixedTotal = 0;
-        let cardsBillTotal = 0;
+        let totalIncomeC = 0, receivedIncomeC = 0, totalExpenseC = 0, paidExpenseC = 0;
+        let pendingIncomeC = 0, pendingExpenseC = 0;
+        let installmentsCount = 0, installmentsPendingC = 0, installmentsAllC = 0;
+        let fixedCount = 0, fixedPendingC = 0, fixedAllC = 0;
+        let cardsPendingC = 0, cardsAllC = 0, cardsPaidC = 0;
+        const seenFitids = new Set();
+        let counted = 0;
 
         for (let i = 0; i < list.length; i += 1) {
             const t = list[i];
-            const amt = t.isConsolidatedBill
-                ? Number(t.total_amount ?? t.invoiceTotal ?? t.amount ?? 0)
-                : Number(t.amount || 0);
-            const cleanAmt = round2(Math.max(0, amt));
+            const fit = String(t.fitid || '').trim();
+            if (fit) {
+                if (seenFitids.has(fit)) continue;
+                seenFitids.add(fit);
+            }
+            const isBill = Boolean(t.isConsolidatedBill || fit.startsWith('pluggy_bill_'));
+            const bankStr = String(t.bankId || t.bank_id || 'bank_geral');
+            if (excludedIds.has(bankStr) || excludedIds.has(String(t.cardId || t.card_id || ''))) continue;
+            // F3: fatura conta (obrigação de caixa); resto só contas incluídas.
+            if (scopeIds && !isBill && !scopeIds.has(bankStr)) continue;
+            counted += 1;
 
             if (t.type === 'income') {
-                totalIncome = round2(totalIncome + cleanAmt);
+                const amtC = toCentsNm(t.amount);
+                totalIncomeC += amtC;
+                if (t.paid) receivedIncomeC += amtC; else pendingIncomeC += amtC;
                 continue;
             }
-
-            totalExpense = round2(totalExpense + cleanAmt);
-
-            if (t.isConsolidatedBill || String(t.fitid || '').startsWith('pluggy_bill_')) {
-                cardsBillTotal = round2(cardsBillTotal + cleanAmt);
+            let totC, paidC, pendC;
+            if (isBill) {
+                const bill = billAmountsNm(t);
+                totC = toCentsNm(bill.total); paidC = toCentsNm(bill.paid); pendC = toCentsNm(bill.pending);
+                cardsAllC += totC; cardsPaidC += paidC; cardsPendingC += pendC;
             } else {
+                totC = toCentsNm(t.amount);
+                paidC = t.paid ? totC : 0;
+                pendC = t.paid ? 0 : totC;
                 const instStr = String(t.inst || '').trim();
                 const isInstallment = /^\d+\/\d+$/.test(instStr) || t.entry_kind === 'INSTALLMENT';
                 const isFixed = Boolean(t.isFixed || t.entry_kind === 'FIXED' || /^fixa$/i.test(instStr));
                 if (isInstallment) {
-                    installmentsCount += 1;
-                    installmentsTotal = round2(installmentsTotal + cleanAmt);
+                    installmentsAllC += totC;
+                    if (!t.paid) { installmentsCount += 1; installmentsPendingC += pendC; }
                 } else if (isFixed) {
-                    fixedCount += 1;
-                    fixedTotal = round2(fixedTotal + cleanAmt);
+                    fixedAllC += totC;
+                    if (!t.paid) { fixedCount += 1; fixedPendingC += pendC; }
                 }
             }
+            totalExpenseC += totC;
+            paidExpenseC += paidC;
+            pendingExpenseC += pendC;
         }
 
-        const netBalance = round2(totalIncome - totalExpense);
-        const commitmentPct = totalIncome > 0
-            ? Math.round((totalExpense / totalIncome) * 100)
-            : (totalExpense > 0 ? 100 : 0);
+        const monthResultC = totalIncomeC - totalExpenseC;
+        const commitmentPct = totalIncomeC > 0
+            ? Math.round((pendingExpenseC / totalIncomeC) * 100)
+            : (pendingExpenseC > 0 ? 100 : 0);
 
-        let alertLevel = 'ok';
-        if (netBalance < 0) alertLevel = 'danger';
-        else if (commitmentPct >= 80) alertLevel = 'warning';
-
-        return {
+        const preview = {
             monthKey: String(nextMonthKey || ''),
             monthLabel: String(nextMonthLabel || formatMonthLabelFallback(nextMonthKey)),
-            totalIncome,
-            totalExpense,
-            netBalance,
+            totalIncome: fromCentsNm(totalIncomeC),
+            receivedIncome: fromCentsNm(receivedIncomeC),
+            pendingIncome: fromCentsNm(pendingIncomeC),
+            totalExpense: fromCentsNm(totalExpenseC),
+            paidExpense: fromCentsNm(paidExpenseC),
+            pendingExpense: fromCentsNm(pendingExpenseC),
+            committedExpense: fromCentsNm(pendingExpenseC),
+            monthResult: fromCentsNm(monthResultC),
+            netBalance: fromCentsNm(monthResultC),
             commitmentPct,
             installmentsCount,
-            installmentsTotal,
+            installmentsTotal: fromCentsNm(installmentsPendingC),
+            installmentsTotalAll: fromCentsNm(installmentsAllC),
             fixedCount,
-            fixedTotal,
-            cardsBillTotal,
-            txCount: list.length,
-            alertLevel
+            fixedTotal: fromCentsNm(fixedPendingC),
+            fixedTotalAll: fromCentsNm(fixedAllC),
+            cardsBillTotal: fromCentsNm(cardsPendingC),
+            cardsBillTotalAll: fromCentsNm(cardsAllC),
+            cardsBillPaid: fromCentsNm(cardsPaidC),
+            txCount: counted,
+            accumulatedBalance: null,
+            accumulatedSource: null,
+            alertLevel: 'ok'
         };
+        const acc = resolveAccumulatedNm(preview, preview.monthKey, opts);
+        preview.accumulatedBalance = acc.accumulatedBalance;
+        preview.accumulatedSource = acc.accumulatedSource;
+        if ((preview.accumulatedBalance !== null && preview.accumulatedBalance < 0) ||
+            (preview.accumulatedBalance === null && preview.monthResult < 0)) {
+            preview.alertLevel = 'danger';
+        } else if (commitmentPct >= 80 || preview.monthResult < 0) {
+            preview.alertLevel = 'warning';
+        }
+        return preview;
     }
 
-    function renderNextMonthPreviewCard(explicitCurrentMonthKey) {
+    function renderNextMonthPreviewCard(explicitCurrentMonthKey, options = {}) {
         if (typeof document === 'undefined' || typeof window === 'undefined') return;
         const container = document.getElementById('dashboard-next-month-card');
         if (!container) return;
@@ -152,16 +263,44 @@
             ? monthsList[nextIdx].label
             : formatMonthLabelFallback(nextMonthKey);
 
-        let nextTxs = [];
-        try {
-            if (typeof window.getHomeVisibleTransactions === 'function') {
-                nextTxs = window.getHomeVisibleTransactions(nextMonthKey) || [];
-            }
-        } catch (_) {
-            nextTxs = [];
-        }
+        const fetchMonthTxs = (mk) => {
+            try {
+                if (typeof window.getHomeVisibleTransactions === 'function') {
+                    return window.getHomeVisibleTransactions(mk) || [];
+                }
+            } catch (_) { /* segue sem lançamentos */ }
+            return [];
+        };
+        const nextTxs = Array.isArray(options.nextMonthTxs) ? options.nextMonthTxs : fetchMonthTxs(nextMonthKey);
+        const currentTxs = Array.isArray(options.currentMonthTxs) ? options.currentMonthTxs : fetchMonthTxs(curMonthKey);
+        const banks = Array.isArray(options.banks) ? options.banks
+            : (typeof window.getEffectiveBanks === 'function' ? window.getEffectiveBanks() : undefined);
+        const currentBalance = (options.currentBalance != null && Number.isFinite(Number(options.currentBalance)))
+            ? Number(options.currentBalance)
+            : (Number.isFinite(window.__lastCurrentRealBalance) ? window.__lastCurrentRealBalance : undefined);
 
-        const preview = computeNextMonthPreview(nextTxs, nextMonthKey, nextLabel);
+        // F2/N4: acumulado pelo motor único quando há saldo atual + lançamentos.
+        let projection = options.projection || null;
+        const core = window.FinanCore || window.FinanceCore;
+        if (!projection && core && typeof core.computeMonthlyProjection === 'function' &&
+            currentBalance !== undefined && (currentTxs.length > 0 || nextTxs.length > 0)) {
+            projection = core.computeMonthlyProjection({
+                initialBalance: currentBalance,
+                startMonth: curMonthKey,
+                months: 2,
+                basis: 'pending_cash',
+                transactions: currentTxs.concat(nextTxs),
+                events: options.events || window.scheduledEvents || window.__scheduledEvents || [],
+                banks
+            });
+        }
+        const preview = computeNextMonthPreview(nextTxs, nextMonthKey, nextLabel, Object.assign({}, options, {
+            banks,
+            projection,
+            currentBalance,
+            currentMonthTxs: currentTxs,
+            currentMonthKey: curMonthKey
+        }));
 
         let badgeClass = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
         let badgeText = `✓ ${preview.monthLabel} sob controle`;
@@ -169,7 +308,9 @@
 
         if (preview.alertLevel === 'danger') {
             badgeClass = 'bg-rose-500/20 text-rose-300 border-rose-500/40';
-            badgeText = `⚠️ Alerta: déficit previsto de ${formatBRLSafe(Math.abs(preview.netBalance))}`;
+            badgeText = preview.accumulatedBalance !== null && preview.accumulatedBalance < 0
+                ? `⚠️ Alerta: saldo acumulado previsto de ${formatBRLSafe(preview.accumulatedBalance)}`
+                : `⚠️ Alerta: déficit previsto de ${formatBRLSafe(Math.abs(preview.monthResult))}`;
             barColor = 'from-[#D31D38] to-[#FF2E4D]';
         } else if (preview.alertLevel === 'warning') {
             badgeClass = 'bg-amber-500/20 text-amber-300 border-amber-500/40';
@@ -200,19 +341,25 @@
                 </div>
                 ${jumpBtn}
             </div>
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
                 <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Receitas Previstas</span>
                     <strong class="text-sm font-black text-emerald-400 tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.totalIncome)}</strong>
                 </div>
                 <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 min-w-0">
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Já Comprometido</span>
-                    <strong class="text-sm font-black text-[#FF5C77] tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.totalExpense)}</strong>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Já Comprometido (pendente)</span>
+                    <strong class="text-sm font-black text-[#FF5C77] tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.pendingExpense)}</strong>
                     <span class="text-[10px] text-slate-400 block leading-tight break-words mt-0.5">${escapeSafe(expenseSub)}</span>
                 </div>
                 <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 min-w-0">
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Saldo Previsto</span>
-                    <strong class="text-sm font-black ${preview.netBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.netBalance)}</strong>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Resultado previsto do mês</span>
+                    <strong class="text-sm font-black ${preview.monthResult >= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular-nums whitespace-nowrap mt-0.5 block">${formatBRLSafe(preview.monthResult)}</strong>
+                    <span class="text-[10px] text-slate-400 block leading-tight mt-0.5">Receitas − despesas do mês, sem saldo anterior</span>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 min-w-0">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Saldo acumulado previsto</span>
+                    <strong class="text-sm font-black ${preview.accumulatedBalance === null ? 'text-slate-400' : (preview.accumulatedBalance >= 0 ? 'text-emerald-400' : 'text-rose-400')} tabular-nums whitespace-nowrap mt-0.5 block">${preview.accumulatedBalance === null ? '—' : formatBRLSafe(preview.accumulatedBalance)}</strong>
+                    <span class="text-[10px] text-slate-400 block leading-tight mt-0.5">${preview.accumulatedBalance === null ? 'Sem saldo atual p/ acumular' : 'Saldo atual + pendências até o fim do mês'}</span>
                 </div>
                 <div class="p-3 rounded-xl bg-slate-900/70 border border-white/5 flex flex-col justify-between min-w-0">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2 min-w-0">
@@ -228,6 +375,7 @@
         if (window.FinanDashboardLayout?.ensureDragHandles) {
             window.FinanDashboardLayout.ensureDragHandles();
         }
+        return preview;
     }
 
     function initNextMonthPreviewHook() {

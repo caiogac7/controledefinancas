@@ -2819,6 +2819,8 @@ function buildConsultantProjectionText(ctx) {
     const hist = computeHistoricalMonthlyExpense(ctx.curMonthKey);
     let acumulado = Number(ctx.projectedMonthBalance || 0);
     const linhas = [`• ${ctx.currentMonthLabel} (mês atual): saldo projetado no fim do mês ${fmt(acumulado)} (fato do app: saldo em conta + receitas pendentes - despesas pendentes)`];
+    const monthlyForEngine = [];
+    const linhasFuturas = [];
     for (let i = 1; i <= 6; i++) {
         const key = (typeof addMonthsToKey === 'function') ? addMonthsToKey(ctx.curMonthKey, i) : ctx.curMonthKey;
         let txs = [];
@@ -2834,13 +2836,35 @@ function buildConsultantProjectionText(ctx) {
         const rec = recEstimada ? Number(ctx.totalIncome) : recLancada;
         const despBase = Math.max(despLancada, hist);
         const resultado = rec - despBase;
-        acumulado += resultado;
-        linhas.push(
-            `• ${consultantMonthLabel(key)}: receita ${fmt(rec)}${recEstimada ? ' (ESTIMADA: ainda sem receita lançada, usei a do mês atual)' : ''}`
-            + ` | despesas já lançadas ${fmt(despLancada)} | gasto médio histórico ${fmt(hist)}`
-            + ` | resultado conservador do mês ${fmt(resultado)} | saldo acumulado estimado ${fmt(acumulado)}`
-        );
+        monthlyForEngine.push({ monthKey: key, income: rec, expense: despBase });
+        linhasFuturas.push({ key, rec, recEstimada, despLancada, resultado });
     }
+    // Acumulado pelo motor único (computeMonthlyProjection) a partir do
+    // saldo projetado do mês atual; fallback: soma manual mês a mês.
+    let acumulados = null;
+    try {
+        const core = (typeof window !== 'undefined' && (window.FinanCore || window.FinanceCore)) || null;
+        if (core && typeof core.computeMonthlyProjection === 'function' && monthlyForEngine.length > 0) {
+            const projection = core.computeMonthlyProjection({
+                initialBalance: acumulado,
+                startMonth: monthlyForEngine[0].monthKey,
+                months: monthlyForEngine.length,
+                basis: 'month_result',
+                monthly: monthlyForEngine
+            });
+            if (Array.isArray(projection?.months) && projection.months.length === monthlyForEngine.length) {
+                acumulados = projection.months.map(m => m.accumulatedBalance);
+            }
+        }
+    } catch (_) { acumulados = null; }
+    linhasFuturas.forEach((l, idx) => {
+        acumulado = acumulados && Number.isFinite(acumulados[idx]) ? acumulados[idx] : acumulado + l.resultado;
+        linhas.push(
+            `• ${consultantMonthLabel(l.key)}: receita ${fmt(l.rec)}${l.recEstimada ? ' (ESTIMADA: ainda sem receita lançada, usei a do mês atual)' : ''}`
+            + ` | despesas já lançadas ${fmt(l.despLancada)} | gasto médio histórico ${fmt(hist)}`
+            + ` | resultado conservador do mês ${fmt(l.resultado)} | saldo acumulado estimado ${fmt(acumulado)}`
+        );
+    });
     return linhas.join('\n');
 }
 

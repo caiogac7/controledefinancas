@@ -950,17 +950,11 @@
                 .replace(/[\u0300-\u036f]/g, '')
                 .replace(/\(••••\s*\d+\)/g, '')
                 .replace(/(?:\(|\b)\d{1,2}\s*\/\s*\d{1,2}(?:\)|\b)/g, '')
-                .replace(/#\w+/g, '')
-                .replace(/[^A-Z0-9]/g, '');
-
-            if (s.startsWith('MERCADOLIVRE')) return 'MERCADOLIVRE';
-            if (s.startsWith('SHOPEE')) return 'SHOPEE';
-            if (s.startsWith('JIMCOM')) return 'JIMCOM';
-            if (s.startsWith('MPWANTEDIND')) return 'MPWANTEDIND';
-            if (s.startsWith('MPMP')) return 'MPMP';
-            if (s.startsWith('IFDCAVANABURGU')) return 'IFDCAVANABURGU';
-
-            return s.slice(0, 14);
+                .replace(/#\w+/g, '');
+            // N14: prefixo de intermediário não é identidade; sem truncar.
+            const star = s.indexOf('*');
+            if (star > 0 && star <= 16) s = s.slice(star + 1);
+            return s.replace(/[^A-Z0-9]/g, '').slice(0, 48);
         }
 
         /**
@@ -1515,18 +1509,31 @@
                 const merchantKey = getCleanMerchantSignature(t.desc || t.description);
                 const cardNum = String(t.cardNumber || '');
                 const amt = Number(Number(t.amount || 0).toFixed(2));
-                const roundedAmt = Math.round(amt);
+                // N14: identidade = data da compra + valor total + billId
+                // (billId só discrimina sem data). Mesma regra do backend.
+                const purchaseRaw = String(t.rawPurchaseDate || t.purchase_date || t.creditCardMetadata?.purchaseDate || t.raw_data?.creditCardMetadata?.purchaseDate || '').slice(0, 10);
+                const cycleKey = String(t.cycleMonth || t.month || '').slice(0, 7);
+                const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(purchaseRaw)
+                    ? purchaseRaw
+                    : (/^\d{4}-\d{2}$/.test(cycleKey) ? `${addMonthsToKey(cycleKey, -(cur - 1))}-01` : '');
+                const billIdKey = String(t.billId || t.bill_id || t.creditCardMetadata?.billId || '');
                 const prefixKey = `${t.accountId || t.bankId || 'acc'}_${cardNum}_${merchantKey}_${tot}_`;
 
-                // Procura grupo existente da mesma compra tolerando diferença de centavos de arredondamento da 1ª parcela (ex: 16.54 vs 16.49)
                 let matchedKey = null;
                 for (const [k, g] of installmentGroups.entries()) {
-                    if (k.startsWith(prefixKey) && Math.abs(g.sampleAmount - amt) <= 0.25) {
-                        matchedKey = k;
-                        break;
-                    }
+                    if (!k.startsWith(prefixKey) || Math.abs(g.sampleAmount - amt) > 0.25) continue;
+                    if (g.purchaseDate && purchaseDate && g.purchaseDate !== purchaseDate) continue;
+                    if (!g.purchaseDate && !purchaseDate && g.billId && billIdKey && g.billId !== billIdKey) continue;
+                    if (g.known.has(cur) && !g.known.get(cur)?.isSyntheticGapFill && !t.isSyntheticGapFill) continue;
+                    matchedKey = k;
+                    break;
                 }
-                const groupKey = matchedKey || `${prefixKey}${roundedAmt}`;
+                // N14: parcela real duplicada em série compatível abre série
+                // nova com log — nunca é descartada em silêncio.
+                const groupKey = matchedKey || `${prefixKey}${Math.round(amt * tot * 100)}_${purchaseDate.replace(/-/g, '') || 'nodate'}_${installmentGroups.size}`;
+                if (!matchedKey && Array.from(installmentGroups.keys()).some(k => k.startsWith(prefixKey))) {
+                    console.warn(`[Parcelas] Série separada para parcela ${cur}/${tot} (compra ${purchaseDate || 's/data'}); nada descartado.`);
+                }
 
                 if (!installmentGroups.has(groupKey)) {
                     installmentGroups.set(groupKey, {
@@ -1536,7 +1543,9 @@
                         accountType: t.accountType || 'CREDIT',
                         cardNumber: cardNum,
                         desc: t.desc || t.description,
-                        cat: t.pluggyCategory || t.cat || 'Compras',
+                        cat: t.pluggyCategory || t.cat || 'Outros',
+                        purchaseDate,
+                        billId: billIdKey,
                         tot,
                         closingDay: alloc.closingDayUsed,
                         dueDay: alloc.dueDayUsed,
@@ -1580,20 +1589,30 @@
                         const syntheticId = `syn_${grp.groupKey}_p${i}`;
                         const syntheticDay = Math.max(1, Math.min(28, Number(grp.closingDay) || 2));
 
+                        const { raw_data: _synRaw, merchant_data: _synMerch, payment_data: _synPay, ...anchorClean } = anchorTx;
                         result.push({
-                            ...anchorTx,
+                            ...anchorClean,
                             id: syntheticId,
                             fitid: `pluggy_${syntheticId}`,
                             rawMonth: targetCycleMonth,
                             rawDay: syntheticDay,
                             month: targetCycleMonth,
                             cycleMonth: targetCycleMonth,
+                            cycle_month: targetCycleMonth,
                             day: syntheticDay,
                             inst: `${i}/${grp.tot}`,
+                            installment_number: i,
+                            total_installments: grp.tot,
+                            bill_id: null,
+                            billId: null,
+                            raw_data: null,
+                            merchant_data: null,
+                            payment_data: null,
                             amount: grp.sampleAmount,
                             desc: grp.desc,
                             settlementPhase: 'SYNTHETIC_INSTALLMENT',
                             isSyntheticGapFill: true,
+                            is_synthetic_gap_fill: true,
                             isAlreadyCycleAllocated: true,
                             closingDayUsed: grp.closingDay,
                             dueDayUsed: grp.dueDay
@@ -2166,6 +2185,7 @@
                             richBankRows.push({
                                 ...baseRow,
                                 vault_balance: Number(b.vaultBalance ?? b.vault_balance ?? 0) || 0,
+                                pluggy_vault_balance: (b.pluggyVaultBalance ?? b.pluggy_vault_balance) != null ? Number(b.pluggyVaultBalance ?? b.pluggy_vault_balance) : null,
                                 pluggy_direct_balance: typeof b.pluggyDirectBalance === 'number' ? Number(b.pluggyDirectBalance) : null,
                                 pluggy_item_id: b.pluggyItemId || b.pluggy_item_id ? String(b.pluggyItemId || b.pluggy_item_id) : null,
                                 pluggy_account_id: b.pluggyAccountId || b.pluggy_account_id ? String(b.pluggyAccountId || b.pluggy_account_id) : null
@@ -2276,7 +2296,7 @@
                             });
                         });
                         if (billRows.length > 0) {
-                            await supabaseClient.from('credit_bills').upsert(sanitizePayloadForDb(billRows), { onConflict: 'id' });
+                            await supabaseClient.from('credit_bills').upsert(sanitizePayloadForDb(billRows), { onConflict: 'user_id,id' });
                         }
                     }
                 } catch (e) { console.warn('Aviso ao gravar tabela credit_bills:', e); }
@@ -2494,6 +2514,8 @@
 
                         bankStatements.forEach((s) => {
                             if (!s) return;
+                            // N3: sintética é previsão em memória, não persiste.
+                            if (s.isSyntheticGapFill || String(s.fitid || '').startsWith('pluggy_syn_')) return;
                             const fitStr = String(s.fitid || '').trim();
                             if (fitStr && seenStmtFits.has(fitStr)) return;
                             if (fitStr) seenStmtFits.add(fitStr);
@@ -2511,7 +2533,10 @@
                                 show_on_home: false,
                                 account_type: String(s.accountType || (s.isCreditCardTx ? 'CREDIT' : 'BANK')),
                                 is_credit_card_tx: Boolean(s.isCreditCardTx),
-                                pluggy_category: String(s.pluggyCategory || s.cat || 'Compras'),
+                                pluggy_category: String(s.pluggyCategory || s.cat || 'Outros'),
+                                category_source: s.categorySource || s.category_source || null,
+                                is_synthetic_gap_fill: false,
+                                cycle_month: String(s.cycleMonth || s.cycle_month || s.month || '2026-11'),
                                 raw_data: s.raw_data || null,
                                 raw_description: s.raw_description || null,
                                 purchase_date: s.purchase_date || null,
@@ -2536,7 +2561,12 @@
                         // 2. Upsert por lotes de 100 alinhado com a constraint bank_statements_account_tx_unique
                         for (let i = 0; i < safeStatementsArray.length; i += 100) {
                             const chunk = safeStatementsArray.slice(i, i + 100);
-                            await supabaseClient.from('bank_statements').upsert(chunk, { onConflict: 'user_id,bank_id,fitid' });
+                            const { error: stmtErr } = await supabaseClient.from('bank_statements').upsert(chunk, { onConflict: 'user_id,bank_id,fitid' });
+                            if (stmtErr) {
+                                // Migration 009 pendente: grava sem colunas novas.
+                                const stripped = chunk.map(({ category_source, is_synthetic_gap_fill, cycle_month, ...rest }) => rest);
+                                await supabaseClient.from('bank_statements').upsert(stripped, { onConflict: 'user_id,bank_id,fitid' });
+                            }
                         }
                     }
                 } catch (e) { console.warn('Erro ao gravar tabela bank_statements:', e); }
@@ -5475,12 +5505,17 @@ function openBankModal() {
          */
         function getBankVaultBalance(b) {
             if (!b) return 0;
-            // Saldo reservado é estritamente manual: só existe se o usuário configurou no modal
-            if (b.hasCustomVaultBalance && typeof b.vaultBalance === 'number' && b.vaultBalance > 0) {
-                return roundCurrency(b.vaultBalance);
+            // N11: manual é override explícito; sem manual, vale o cofrinho
+            // importado da Pluggy. Nunca soma os dois.
+            if (b.hasCustomVaultBalance && typeof b.vaultBalance === 'number') {
+                return roundCurrency(Math.max(0, b.vaultBalance));
             }
-            if (b.hasCustomVaultBalance && typeof b.customVaultBalanceValue === 'number' && b.customVaultBalanceValue > 0) {
-                return roundCurrency(b.customVaultBalanceValue);
+            if (b.hasCustomVaultBalance && typeof b.customVaultBalanceValue === 'number') {
+                return roundCurrency(Math.max(0, b.customVaultBalanceValue));
+            }
+            const pluggyVault = Number(b.pluggyVaultBalance ?? b.pluggy_vault_balance);
+            if (Number.isFinite(pluggyVault) && pluggyVault > 0) {
+                return roundCurrency(pluggyVault);
             }
             return 0;
         }
@@ -6930,6 +6965,8 @@ function openBankModal() {
                                 availableCreditLimit: isCredit ? Number(acc.availableCreditLimit || 0) : undefined,
                                 creditLimitUsed: isCredit ? Number(acc.creditLimitUsed || 0) : undefined,
                                 vaultBalance: vaultBal,
+                                pluggyVaultBalance: isCredit ? null : (acc.pluggyVaultBalance ?? acc.pluggy_vault_balance ?? null),
+                                pluggy_vault_balance: isCredit ? null : (acc.pluggy_vault_balance ?? acc.pluggyVaultBalance ?? null),
                                 includeInTotal: shouldInclude
                             };
                             banks.push(bankEntry);
@@ -6950,6 +6987,10 @@ function openBankModal() {
                                 bankEntry.creditLimitUsed = Number(acc.creditLimitUsed || bankEntry.creditLimitUsed || 0);
                             }
                             bankEntry.vaultBalance = vaultBal;
+                            if (!isCredit && (acc.pluggyVaultBalance != null || acc.pluggy_vault_balance != null)) {
+                                bankEntry.pluggyVaultBalance = acc.pluggyVaultBalance ?? acc.pluggy_vault_balance;
+                                bankEntry.pluggy_vault_balance = acc.pluggy_vault_balance ?? acc.pluggyVaultBalance;
+                            }
                             bankEntry.includeInTotal = shouldInclude;
                         }
                         if (!isCredit && rawBal > 0) {
@@ -7342,6 +7383,9 @@ function openBankModal() {
                         ? `✓ Dados atualizados diretamente na instituição financeira (${lastUpdatedStr})!`
                         : `• Última versão disponível no banco: ${lastUpdatedStr}`;
                     const quotaNoticeMsg = itemInfo.quotaNotice ? `\nℹ️ ${itemInfo.quotaNotice}\n` : '';
+                    const partialMsg = (data.partial || data.truncated)
+                        ? '\n⚠️ Sincronização parcial/truncada: nem tudo foi gravado/categorizado. Sincronize de novo para completar.\n'
+                        : '';
 
                     if (itemInfo.quotaNotice && !silent) {
                         showActionToast(itemInfo.quotaNotice, 'info');
@@ -7351,7 +7395,7 @@ function openBankModal() {
                         alert(
                             `✅ Sincronização Open Finance concluída (${updatedEntry.connectorName})!\n\n` +
                             `${bankStatusMsg}\n` +
-                            `${quotaNoticeMsg}` +
+                            `${quotaNoticeMsg}${partialMsg}` +
                             `${summaryBalances ? '\n' + summaryBalances + '\n\n' : '\n'}` +
                             `• ${pluggyTxs.length} transações localizadas na Pluggy\n` +
                             `• ${addedMonthlyCount} novos lançamentos importados na Visão Mensal\n` +
@@ -7362,7 +7406,7 @@ function openBankModal() {
                         alert(
                             `⏳ Conexão registrada com ${updatedEntry.connectorName}!\n\n` +
                             `${bankStatusMsg}\n` +
-                            `${quotaNoticeMsg}` +
+                            `${quotaNoticeMsg}${partialMsg}` +
                             `${summaryBalances ? '\n' + summaryBalances + '\n\n' : '\n'}` +
                             `• Status atual na Pluggy: ${updatedEntry.status}\n` +
                             `• O aplicativo continuará verificando automaticamente em segundo plano caso o banco ainda esteja processando o extrato.`
@@ -8518,6 +8562,8 @@ function openBankModal() {
                         pluggyAccountId: sb.pluggyAccountId || undefined,
                         pluggyDirectBalance: isCredit ? undefined : (typeof sb.pluggyDirectBalance === 'number' ? sb.pluggyDirectBalance : (typeof rel?.pluggy_direct_balance === 'number' ? Number(rel.pluggy_direct_balance) : undefined)),
                         vaultBalance: isCredit ? 0 : (sb.hasCustomVaultBalance ? Number(sb.customVaultBalanceValue || sb.vaultBalance || 0) : 0),
+                        pluggyVaultBalance: isCredit ? null : (sb.pluggyVaultBalance ?? sb.pluggy_vault_balance ?? rel?.pluggy_vault_balance ?? null),
+                        pluggy_vault_balance: isCredit ? null : (sb.pluggy_vault_balance ?? sb.pluggyVaultBalance ?? rel?.pluggy_vault_balance ?? null),
                         hasCustomVaultBalance: Boolean(sb.hasCustomVaultBalance),
                         customVaultBalanceValue: Number(sb.customVaultBalanceValue || sb.vaultBalance || 0),
                         includeInTotal: isCredit ? false : (typeof sb.includeInTotal === 'boolean' ? sb.includeInTotal : (typeof rel?.include_in_total === 'boolean' ? rel.include_in_total : true)),
@@ -8542,6 +8588,8 @@ function openBankModal() {
                     initialBalance: Number(b.initial_balance || 0),
                     pluggyDirectBalance: typeof b.pluggy_direct_balance === 'number' ? Number(b.pluggy_direct_balance) : undefined,
                     vaultBalance: 0,
+                    pluggyVaultBalance: b.pluggy_vault_balance ?? null,
+                    pluggy_vault_balance: b.pluggy_vault_balance ?? null,
                     hasCustomVaultBalance: false,
                     includeInTotal: typeof b.include_in_total === 'boolean' ? b.include_in_total : b.type !== 'Cartão de Crédito',
                     hasCard: Boolean(b.has_card || b.type === 'Cartão de Crédito'),
@@ -8601,6 +8649,8 @@ function openBankModal() {
                         accountType: s.account_type || undefined,
                         isCreditCardTx: typeof s.is_credit_card_tx === 'boolean' ? s.is_credit_card_tx : Boolean(s.is_credit_card_tx),
                         pluggyCategory: s.pluggy_category || undefined,
+                        categorySource: s.category_source || undefined,
+                        category_source: s.category_source || undefined,
                         billForecastDate: s.bill_forecast_date || s.raw_data?.creditCardMetadata?.billForecastDate || s.month,
                         billId: s.bill_id || s.raw_data?.creditCardMetadata?.billId || null,
                         isAdvancePayment: Boolean(s.is_advance_payment),
@@ -9879,9 +9929,27 @@ function openBankModal() {
             });
 
             const summary = computeMonthOperationalSummary(operationalMonthTxs, currentRealActiveBalance);
-            const balance = typeof summary.projectedEndOfMonthBalance === 'number'
+            let balance = typeof summary.projectedEndOfMonthBalance === 'number'
                 ? summary.projectedEndOfMonthBalance
                 : Number((currentRealActiveBalance + (summary.pendingIncome - summary.pendingExpense)).toFixed(2));
+            // Motor único de projeção (computeMonthlyProjection, basis
+            // pending_cash = saldo atual + pendentes do mês): o card
+            // Previsto passa a sair dele, com fallback para o resumo
+            // operacional se o motor não estiver disponível/falhar.
+            try {
+                const core = window.FinanCore || window.FinanceCore;
+                if (core && typeof core.computeMonthlyProjection === 'function') {
+                    const projection = core.computeMonthlyProjection({
+                        initialBalance: currentRealActiveBalance,
+                        startMonth: currentMonth.key,
+                        months: 1,
+                        basis: 'pending_cash',
+                        transactions: operationalMonthTxs.map(t => (t && !t.month) ? { ...t, month: currentMonth.key } : t)
+                    });
+                    const accumulated = projection?.months?.[0]?.accumulatedBalance;
+                    if (Number.isFinite(accumulated)) balance = accumulated;
+                }
+            } catch (_) { /* mantém o valor do resumo operacional */ }
 
             // 1. Saldo Atual (Data de Hoje nas contas ativas)
             const currentBalEl = document.getElementById('card-balance-current');
@@ -15482,11 +15550,16 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 if (!otherUserId && !otherEmail) continue;
 
                 try {
-                    let query = supabaseClient.from('profiles').select('id, name, email, transactions_json, settings_json');
-                    if (otherUserId) query = query.eq('id', otherUserId);
-                    else query = query.eq('email', String(otherEmail).trim().toLowerCase());
-
-                    const { data: memberProf } = await query.maybeSingle();
+                    // S3: perfil compartilhado só via RPC com colunas
+                    // mínimas (id/name/email/transactions/banks) e vínculo
+                    // 'accepted' confirmado no servidor. Sem otherUserId
+                    // não há leitura (convite ainda não aceito).
+                    let memberProf = null;
+                    if (otherUserId) {
+                        const { data: sharedProf } = await supabaseClient
+                            .rpc('get_shared_profile', { target_user: otherUserId });
+                        memberProf = sharedProf || null;
+                    }
                     if (memberProf) {
                         const rawMemberTxs = Array.isArray(memberProf.transactions_json)
                             ? normalizeTransactionList(memberProf.transactions_json)
@@ -15644,19 +15717,19 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 console.warn('Erro ao consultar profile do destinatário:', e);
             }
 
-            // Payloads mínimos e compatíveis com a tabela account_links do Supabase
+            // S3: convite sempre nasce 'pending' e com member_id nulo;
+            // quem preenche member_id é o convidado ao aceitar (trigger
+            // BEFORE INSERT no banco força o mesmo para qualquer cliente).
             const basePayload = {
                 owner_id: currentUser.id,
                 owner_name: currentUser.name || currentUser.email,
                 owner_email: String(currentUser.email).trim().toLowerCase(),
-                member_id: targetProfile?.id || null,
+                member_id: null,
                 member_email: targetEmail,
                 member_name: targetProfile?.name || targetEmail.split('@')[0],
                 relationship: relationLabel,
                 status: 'pending'
             };
-
-            console.log('Enviando convite para account_links:', basePayload);
 
             try {
                 // Tenta insert limpo primeiro (ou upsert)
@@ -15670,7 +15743,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     console.error('Erro ao gravar convite em account_links:', error);
                     showAppAlert('Não foi possível enviar o convite no momento. Verifique sua conexão e tente novamente.', 'Falha no Envio', 'error');
                 } else {
-                    console.log('Convite gravado com sucesso no Supabase:', data);
+                    console.log('Convite gravado com sucesso.');
                     if (data) {
                         familyLinks = [data, ...familyLinks.filter(l => String(l.id) !== String(data.id))];
                     }
@@ -15695,7 +15768,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             const newStatus = accept ? 'accepted' : 'rejected';
             const nowTs = getSaoPauloTimestamp();
 
-            console.log('Respondendo convite:', linkId, 'Status:', newStatus);
+            console.log('Respondendo convite:', newStatus);
 
             try {
                 const { data, error } = await supabaseClient
@@ -15714,7 +15787,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     alert('Erro ao atualizar convite: ' + (error.message || 'Permissão negada'));
                     return;
                 }
-                console.log('Convite atualizado com sucesso:', data);
+                console.log('Convite atualizado com sucesso.');
             } catch (err) {
                 console.error('Falha de rede ao responder convite:', err);
                 alert('Falha ao conectar com o banco de dados.');

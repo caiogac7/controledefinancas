@@ -86,3 +86,41 @@ test('projectDailyBalance sinaliza saldo negativo e dia mínimo corretamente + d
     assert.equal(chart.labels.length, 31);
     assert.equal(chart.projected[7], -450);
 });
+
+test('F3 projectDailyBalance: reserva e bank_geral excluídos não entram; fatura excluída sai', () => {
+    const banks = [
+        { id: 'bank_mp', type: 'CHECKING', initialBalance: 1000, includeInTotal: true },
+        { id: 'bank_reserva', type: 'CHECKING', initialBalance: 5000, includeInTotal: false },
+        { id: 'bank_geral', type: 'CHECKING', initialBalance: 0, includeInTotal: false }
+    ];
+    const txs = [
+        { id: 1, month: '2026-12', day: 10, type: 'expense', amount: 400, paid: false, bankId: 'bank_reserva' },
+        { id: 2, month: '2026-12', day: 10, type: 'income', amount: 999, paid: false, bankId: 'bank_geral' },
+        { id: 3, month: '2026-12', day: 10, type: 'expense', amount: 100, paid: false, bankId: 'bank_mp' },
+        { id: 4, month: '2026-12', day: 12, type: 'expense', isConsolidatedBill: true, bankId: 'card_x', total_amount: 300, paid_amount: 0, pending_amount: 300 }
+    ];
+    const res = FinanCore.projectDailyBalance(txs, banks, '2026-12', { referenceDate: '2026-12-05' });
+    assert.equal(res.startingBalance, 1000); // saldo inicial da reserva fora
+    assert.equal(res.endingBalance, 600); // 1000 - 100 - 300 fatura
+
+    const semFatura = FinanCore.projectDailyBalance(txs, banks, '2026-12',
+        { referenceDate: '2026-12-05', excludedBankIds: ['card_x'] });
+    assert.equal(semFatura.endingBalance, 900);
+});
+
+test('N4 gráfico diário e motor mensal fecham no mesmo saldo final', () => {
+    const banks = [{ id: 'bank_mp', type: 'CHECKING', initialBalance: 1000, includeInTotal: true }];
+    const txs = [
+        { id: 1, month: '2026-12', day: 20, type: 'income', amount: 4000, paid: false, bankId: 'bank_mp' },
+        { id: 2, month: '2026-12', day: 25, type: 'expense', amount: 3500, paid: false, bankId: 'bank_mp' },
+        { id: 3, month: '2027-01', day: 10, type: 'expense', amount: 1200, paid: false, bankId: 'bank_mp' },
+        { id: 4, month: '2027-01', day: 15, type: 'income', amount: 4000, paid: false, bankId: 'bank_mp' }
+    ];
+    const daily = FinanCore.projectDailyBalance(txs, banks, '2027-01', { referenceDate: '2026-12-05' });
+    const monthly = FinanCore.computeMonthlyProjection({
+        initialBalance: 1000, startMonth: '2026-12', months: 2, basis: 'pending_cash',
+        transactions: txs, banks
+    });
+    assert.equal(daily.endingBalance, 4300);
+    assert.equal(monthly.months[1].accumulatedBalance, daily.endingBalance);
+});

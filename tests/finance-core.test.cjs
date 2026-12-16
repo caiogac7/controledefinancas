@@ -606,3 +606,165 @@ test('FinanDashboardLayout enumera cards individuais (incluindo widget-card-*) e
     assert.equal(fromOrderArray[0].id, 'dashboard-bank-accounts-card');
     assert.equal(fromOrderArray[1].id, 'dashboard-budgets-widget');
 });
+
+// --- Bloco números (N2/N4/N5/F2/F3/P2) ---
+const CashflowOverview = require('../js/cashflow-overview.js');
+
+test('N2 análise expandida: sem dupla contagem, estorno abate, sintética fora, 2º cartão sem detalhe fica', () => {
+    const monthTxs = [
+        { id: 1, month: '2026-12', type: 'income', amount: 4000, paid: true, bankId: 'bank_mp', desc: 'Salário' },
+        { id: 2, month: '2026-12', type: 'expense', amount: 1200, paid: true, bankId: 'bank_mp', desc: 'Aluguel', reconciledWithStatement: true, reconciledFitid: 'pix_aluguel' },
+        { id: 3, month: '2026-12', type: 'expense', amount: 300, paid: true, bankId: 'bank_pluggy_abc', cardId: 'card_abc', desc: 'Loja X (manual espelho)' },
+        { id: 4, month: '2026-12', type: 'expense', amount: 200, paid: true, bankId: 'bank_mp', desc: 'Mercado (manual conciliado)', reconciledWithStatement: true, reconciledFitid: 'fit_mercado' },
+        { id: 5, month: '2026-12', type: 'expense', amount: 50, paid: true, bankId: 'bank_mp', desc: 'Assinatura', fitid: 'dup_1' },
+        { id: 6, month: '2026-12', type: 'expense', amount: 50, paid: true, bankId: 'bank_mp', desc: 'Assinatura duplicada', fitid: 'dup_1' },
+        { id: 'bill_a', month: '2026-12', type: 'expense', amount: 1000, total_amount: 1000, pending_amount: 1000, isConsolidatedBill: true, fitid: 'pluggy_bill_a', bankId: 'bank_pluggy_abc', cardId: 'card_bank_pluggy_abc', desc: 'Fatura A' },
+        { id: 'bill_b', month: '2026-12', type: 'expense', amount: 700, total_amount: 700, pending_amount: 700, isConsolidatedBill: true, fitid: 'pluggy_bill_b', bankId: 'bank_xyz', cardId: 'card_bank_xyz', desc: 'Fatura B' }
+    ];
+    const statements = [
+        { id: 101, fitid: 'fit_mercado', month: '2026-12', cycleMonth: '2026-12', type: 'expense', amount: 200, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', desc: 'Mercado', pluggyCategory: 'Alimentação' },
+        { id: 102, fitid: 'fit_loja', month: '2026-12', cycleMonth: '2026-12', type: 'expense', amount: 300, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', desc: 'Loja X', pluggyCategory: 'Compras' },
+        { id: 103, fitid: 'fit_loja', month: '2026-12', cycleMonth: '2026-12', type: 'expense', amount: 300, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', desc: 'Loja X duplicada' },
+        { id: 104, fitid: 'fit_estorno', month: '2026-12', cycleMonth: '2026-12', type: 'income', amount: 50, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'CARD_REFUND', desc: 'Estorno Loja X', pluggyCategory: 'Compras' },
+        { id: 'syn_1', fitid: 'pluggy_syn_1', month: '2026-12', cycleMonth: '2026-12', type: 'expense', amount: 999, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', isSyntheticGapFill: true, desc: 'Parcela sintética' },
+        { id: 105, fitid: 'fit_pgto', month: '2026-12', cycleMonth: '2026-12', type: 'income', amount: 1000, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'BILL_PAYMENT', desc: 'Pagamento recebido' },
+        { id: 106, fitid: 'fit_jan', month: '2026-12', cycleMonth: '2027-01', type: 'expense', amount: 888, bankId: 'bank_pluggy_abc', cardId: 'card_abc', accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', desc: 'Compra do ciclo de janeiro' }
+    ];
+
+    const expanded = CashflowOverview.buildCashflowAnalysisItems(monthTxs, statements, '2026-12', { expandCards: true });
+    // 1200 aluguel (conciliado c/ Pix fica) + 50 assinatura + (200+300-50) cartão A + 700 fatura B sem detalhe
+    assert.equal(expanded.totalExpense, 2400);
+    assert.equal(expanded.totalIncome, 4000);
+    assert.equal(expanded.excluded.duplicateStatements, 1);
+    assert.equal(expanded.excluded.syntheticTotal, 999);
+    assert.equal(expanded.excluded.cardLinkedManuals, 1);
+    assert.equal(expanded.excluded.reconciledManuals, 1);
+    assert.ok(expanded.expenseItems.some(t => t._analysisSource === 'consolidated_bill_no_detail' && t.amount === 700));
+    assert.ok(expanded.expenseItems.some(t => t._analysisSource === 'card_refund' && t.amount === -50));
+
+    const rec = expanded.reconciliation;
+    const cardA = rec.cards.find(c => c.desc === 'Fatura A');
+    assert.equal(cardA.consolidatedTotal, 1000);
+    assert.equal(cardA.detailedNetTotal, 450);
+    assert.equal(cardA.difference, -550);
+    assert.equal(cardA.status, 'divergent');
+    assert.equal(rec.cardsWithoutDetail, 1);
+    assert.equal(rec.difference, -550);
+
+    const consolidated = CashflowOverview.buildCashflowAnalysisItems(monthTxs, statements, '2026-12', { expandCards: false });
+    assert.equal(consolidated.totalExpense, 2950); // 1200+50+1000+700, sem espelhos
+});
+
+test('F2 prévia: resultado do mês separado do acumulado, compromisso só pendente, fatura pelo pendente', () => {
+    const NextMonth = require('../js/next-month-preview.js');
+    const txs = [
+        { type: 'income', amount: 4000, paid: false, bankId: 'bank_mp' },
+        { type: 'income', amount: 500, paid: true, bankId: 'bank_mp' },
+        { type: 'expense', amount: 1000, paid: true, isFixed: true, bankId: 'bank_mp' },
+        { type: 'expense', amount: 300, paid: false, inst: '2/10', bankId: 'bank_mp' },
+        { type: 'expense', isConsolidatedBill: true, total_amount: 1200, paid_amount: 450, pending_amount: 750, bankId: 'card_mp' }
+    ];
+    const prev = NextMonth.computeNextMonthPreview(txs, '2027-01', 'Jan 2027');
+    assert.equal(prev.totalIncome, 4500);
+    assert.equal(prev.totalExpense, 2500);
+    assert.equal(prev.monthResult, 2000);
+    assert.equal(prev.netBalance, 2000);
+    assert.equal(prev.pendingExpense, 1050);
+    assert.equal(prev.committedExpense, 1050);
+    assert.equal(prev.installmentsTotal, 300);
+    assert.equal(prev.fixedTotal, 0);
+    assert.equal(prev.fixedTotalAll, 1000);
+    assert.equal(prev.cardsBillTotal, 750);
+    assert.equal(prev.cardsBillTotalAll, 1200);
+    assert.equal(prev.commitmentPct, 23);
+    assert.equal(prev.accumulatedBalance, null); // sem base, não disfarça resultado de saldo
+
+    const withPrior = NextMonth.computeNextMonthPreview(txs, '2027-01', 'Jan 2027', { startingBalance: 1000 });
+    assert.equal(withPrior.accumulatedBalance, 3000);
+    const withCurrent = NextMonth.computeNextMonthPreview(txs, '2027-01', 'Jan 2027',
+        { currentBalance: 1000, currentMonthPendingNet: -200 });
+    assert.equal(withCurrent.accumulatedBalance, 3750);
+    const danger = NextMonth.computeNextMonthPreview(txs, '2027-01', 'Jan 2027', { startingBalance: -2500 });
+    assert.equal(danger.accumulatedBalance, -500);
+    assert.equal(danger.alertLevel, 'danger'); // resultado positivo, acumulado negativo
+});
+
+test('F3 escopo único: resolveIncludedBankIds e forecast com banks', () => {
+    const banks = [
+        { id: 'bank_mp', type: 'Conta Digital', includeInTotal: true },
+        { id: 'bank_reserva', type: 'Poupança / Reserva', includeInTotal: false },
+        { id: 'bank_geral', type: 'Conta Corrente', includeInTotal: false },
+        { id: 'card_mp', type: 'Cartão de Crédito', includeInTotal: false }
+    ];
+    const ids = FinanCore.resolveIncludedBankIds(banks);
+    assert.deepEqual(Array.from(ids), ['bank_mp']); // geral excluído pelo flag, cartão fora
+    const idsSemGeral = FinanCore.resolveIncludedBankIds(banks.filter(b => b.id !== 'bank_geral'));
+    assert.ok(idsSemGeral.has('bank_geral')); // ausente da lista: carteira padrão incluída (compat.)
+
+    const forecast = FinanCore.computeMonthOperationalForecast([
+        { type: 'income', amount: 300, paid: false, bankId: 'bank_mp' },
+        { type: 'expense', amount: 500, paid: false, bankId: 'bank_reserva' },
+        { type: 'expense', amount: 999, paid: false, bankId: 'bank_geral' },
+        { type: 'expense', isConsolidatedBill: true, bankId: 'card_mp', total_amount: 1200, paid_amount: 450, pending_amount: 750 }
+    ], 1000, { banks });
+    assert.equal(forecast.activePendingIncome, 300);
+    assert.equal(forecast.activePendingExpense, 750);
+    assert.equal(forecast.activeTotalExpense, 1200);
+    assert.equal(forecast.projectedEndOfMonthBalance, 550);
+});
+
+test('P2 arredondamento simétrico em centavos', () => {
+    assert.equal(FinanCore.round2(-1.005), -1.01);
+    assert.equal(FinanCore.round2(1.005), 1.01);
+    assert.ok(Object.is(FinanCore.round2(-0.004), 0));
+    assert.equal(FinanCore.toCents(0.1) + FinanCore.toCents(0.2), 30);
+    const forecast = FinanCore.computeMonthOperationalForecast([
+        { type: 'income', amount: 0.1, paid: false },
+        { type: 'income', amount: 0.2, paid: false },
+        { type: 'expense', amount: 0.3, paid: false }
+    ], 0);
+    assert.equal(forecast.projectedEndOfMonthBalance, 0);
+});
+
+test('N5 eventos: recorrência anual, idempotência e salário reduzido', () => {
+    const expanded = FinanCore.expandScheduledEvents([
+        { id: 'decimo', type: 'thirteenth', month: '2026-12', amount: 4000, recurrence: 'annual' },
+        { id: 'decimo', type: 'thirteenth', month: '2026-12', amount: 4000, recurrence: 'annual' },
+        { type: 'pis', month: '2027-08', amount: 1518 }
+    ], '2026-12', 13);
+    assert.deepEqual(expanded.map(e => `${e.type}@${e.monthKey}`),
+        ['thirteenth@2026-12', 'pis@2027-08', 'thirteenth@2027-12']);
+    assert.equal(expanded[0].estimated, true);
+
+    const proj = FinanCore.computeMonthlyProjection({
+        initialBalance: 0, startMonth: '2027-06', months: 1,
+        transactions: [{ month: '2027-06', day: 5, type: 'income', amount: 4000, paid: false, desc: 'Salário' }],
+        events: [{ type: 'reduced_salary', month: '2027-06', amount: 2000 }]
+    });
+    assert.equal(proj.months[0].income, 2000);
+    assert.equal(proj.months[0].eventIncome, -2000);
+    assert.equal(proj.months[0].hasEstimate, true);
+});
+
+test('N4 motor: fatura pelo total x pendente conforme basis, compra de cartão não duplica', () => {
+    const txs = [
+        { month: '2026-12', day: 5, type: 'income', amount: 4000, paid: true, bankId: 'bank_mp' },
+        { month: '2026-12', day: 7, type: 'expense', isConsolidatedBill: true, bankId: 'bank_pluggy_abc', cardId: 'card_abc', total_amount: 1000, paid_amount: 400, pending_amount: 600 },
+        { month: '2026-12', day: 3, type: 'expense', amount: 1000, paid: true, isCreditCardTx: true, cardId: 'card_abc', bankId: 'bank_pluggy_abc', desc: 'Compra cartão' },
+        { month: '2027-01', day: 5, type: 'income', amount: 4000, paid: false, bankId: 'bank_mp' },
+        { month: '2027-01', day: 10, type: 'expense', amount: 1500, paid: false, bankId: 'bank_mp' }
+    ];
+    const byResult = FinanCore.computeMonthlyProjection({
+        initialBalance: 500, startMonth: '2026-12', months: 2, basis: 'month_result', transactions: txs
+    });
+    assert.equal(byResult.months[0].result, 3000);
+    assert.equal(byResult.months[0].accumulatedBalance, 3500);
+    assert.equal(byResult.months[1].accumulatedBalance, 6000);
+
+    const byPending = FinanCore.computeMonthlyProjection({
+        initialBalance: 4100, startMonth: '2026-12', months: 2, basis: 'pending_cash', transactions: txs
+    });
+    // saldo atual já tem salário recebido e 400 da fatura pagos: só pendências daqui pra frente
+    assert.equal(byPending.months[0].result, -600);
+    assert.equal(byPending.months[1].accumulatedBalance, 6000);
+});
