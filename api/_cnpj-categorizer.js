@@ -58,64 +58,36 @@ function mapCnaeToCategory(cnaeCode, cnaeDesc = '', merchantName = '') {
     const group3 = code.slice(0, 3);
     const cls4 = code.slice(0, 4);
     const text = `${String(cnaeDesc || '')} ${String(merchantName || '')}`.toLowerCase();
+    const hasCode = /[1-9]/.test(code);
 
-    // Alimentação: supermercados, padarias, restaurantes, lanchonetes, açougues, bares
-    if (div2 === '56' || cls4 === '4711' || cls4 === '4712' || group3 === '472' ||
-        /supermercado|hipermercado|mercearia|padaria|panificadora|restaurante|lanchonete|aliment|hortifruti|açougue|acougue|cafeteria|doceria/.test(text)) {
-        return 'Alimentação';
+    // O CNAE principal é a fonte mais confiável. Nome fantasia/descrição só
+    // desempata quando o código é genérico ou ausente; caso contrário, uma
+    // farmácia chamada "Mercado..." ou uma loja de roupas "Alimentos..." seria
+    // classificada pela palavra do nome, ignorando a atividade registrada.
+    if (hasCode) {
+        if (div2 === '56' || cls4 === '4711' || cls4 === '4712' || group3 === '472') return 'Alimentação';
+        if (div2 === '86' || cls4 === '4771' || cls4 === '4773') return 'Saúde';
+        if (div2 === '49' || div2 === '50' || div2 === '51' || div2 === '52' || cls4 === '4731' || cls4 === '4520' || cls4 === '4530') return 'Transporte';
+        if (div2 === '85' || cls4 === '4761') return 'Educação';
+        if (div2 === '35' || div2 === '36' || div2 === '61' || cls4 === '4744' || cls4 === '4741' || cls4 === '4784' || div2 === '68') return 'Moradia';
+        if (cls4 === '4781' || cls4 === '4782' || cls4 === '4772' || cls4 === '9602') return 'Vestuário';
+        if (div2 === '58' || div2 === '59' || div2 === '60' || div2 === '62' || div2 === '63') return 'Lazer';
+        if (div2 === '75') return 'Pets';
+        if (cls4 === '4753' || cls4 === '4754' || cls4 === '4755' || cls4 === '4759') return 'Casa';
     }
 
-    // Saúde: farmácias, drogarias, hospitais, clínicas médicas/odonto, laboratórios, óticas
-    if (div2 === '86' || cls4 === '4771' || cls4 === '4773' ||
-        /farmác|farmac|drogaria|médic|medic|clínic|clinic|hospital|odont|dentist|laboratór|laborator|ótica|otica|saúde|saude/.test(text)) {
-        return 'Saúde';
-    }
-
-    // Transporte: postos de combustível, transporte de passageiros, pedágios, estacionamentos, oficinas
-    if (div2 === '49' || div2 === '50' || div2 === '51' || div2 === '52' || cls4 === '4731' || cls4 === '4520' || cls4 === '4530' ||
-        /combust[ií]ve|posto|estacionamento|transporte|rodovi|uber|99app|oficina|mecânic|mecanic|autopeç|autopec|pedágio|pedagio/.test(text)) {
-        return 'Transporte';
-    }
-
-    // Educação: escolas, faculdades, cursos, papelarias, livrarias
-    if (div2 === '85' || cls4 === '4761' ||
-        /educa[çc][aã]o|escola|faculdade|universidade|curso|ensino|livraria|papelaria/.test(text)) {
-        return 'Educação';
-    }
-
-    // Moradia / Contas: energia elétrica, água, saneamento, telecom/internet, gás, condomínio, construção
-    if (div2 === '35' || div2 === '36' || div2 === '61' || cls4 === '4744' || cls4 === '4741' || cls4 === '4784' || div2 === '68' ||
-        /energia el[ée]trica|saneamento|[áa]gua|telecom|internet|g[áa]s liquefeito|condom[ií]nio|material de constru|ferragens|imobili/.test(text)) {
-        return 'Moradia';
-    }
-
-    // Vestuário & Beleza: roupas, calçados, cosméticos, salões
-    if (cls4 === '4781' || cls4 === '4782' || cls4 === '4772' || cls4 === '9602' ||
-        /vestu[áa]rio|roupa|confec[çc]|cal[çc]ado|cosm[ée]tico|perfumaria|cabeleireir|barbearia/.test(text)) {
-        return 'Vestuário';
-    }
-
-    // Assinaturas / Software / Streaming / Lazer digital
-    if (div2 === '58' || div2 === '59' || div2 === '60' || div2 === '62' || div2 === '63' ||
-        /streaming|software|portais|conte[úu]do|assinatura|jogos|cinema|teatro|entretenimento/.test(text)) {
-        return 'Lazer';
-    }
-
-    // Pets
-    if (div2 === '75' || /veterin[áa]r|pet\s?shop|animais dom[ée]sticos/.test(text)) {
-        return 'Pets';
-    }
-
-    // Casa / Eletrodomésticos / Móveis
-    if (cls4 === '4753' || cls4 === '4754' || cls4 === '4755' || cls4 === '4759' ||
-        /m[óo]veis|eletrodom[ée]st|utilidades dom[ée]sticas|colch[õo]es|decora[çc]/.test(text)) {
-        return 'Casa';
-    }
+    if (/supermercado|hipermercado|mercearia|padaria|panificadora|restaurante|lanchonete|aliment|hortifruti|açougue|acougue|cafeteria|doceria/.test(text)) return 'Alimentação';
+    if (/farmác|farmac|drogaria|médic|medic|clínic|clinic|hospital|odont|dentist|laboratór|laborator|ótica|otica|saúde|saude/.test(text)) return 'Saúde';
+    if (/combust[ií]ve|posto|estacionamento|transporte|rodovi|uber|99app|oficina|mecânic|mecanic|autopeç|autopec|pedágio|pedagio/.test(text)) return 'Transporte';
+    if (/educa[çc][aã]o|escola|faculdade|universidade|curso|ensino|livraria|papelaria/.test(text)) return 'Educação';
+    if (/energia el[ée]trica|saneamento|[áa]gua|telecom|internet|g[áa]s liquefeito|condom[ií]nio|material de constru|ferragens|imobili/.test(text)) return 'Moradia';
+    if (/vestu[áa]rio|roupa|confec[çc]|cal[çc]ado|cosm[ée]tico|perfumaria|cabeleireir|barbearia/.test(text)) return 'Vestuário';
+    if (/streaming|software|portais|conte[úu]do|assinatura|jogos|cinema|teatro|entretenimento/.test(text)) return 'Lazer';
+    if (/veterin[áa]r|pet\s?shop|animais dom[ée]sticos/.test(text)) return 'Pets';
+    if (/m[óo]veis|eletrodom[ée]st|utilidades dom[ée]sticas|colch[õo]es|decora[çc]/.test(text)) return 'Casa';
 
     // Comércio varejista geral / eletrônicos
-    if (div2 === '47') {
-        return 'Compras';
-    }
+    if (div2 === '47') return 'Compras';
 
     return 'Outros';
 }
@@ -183,7 +155,9 @@ async function fetchCnpjFromBrasilApi(cnpj) {
     for (let i = 0; i < providers.length; i += 1) {
         const data = await fetchJsonWithTimeout(providers[i].url);
         const parsed = providers[i].parse(data);
-        if (!parsed) continue;
+        // Nunca aceite/cacheie a resposta de outro CNPJ: um provedor pode
+        // devolver payload divergente e isso contaminaria o cache.
+        if (!parsed || parsed.cnpj !== cnpj) continue;
         const category = mapCnaeToCategory(parsed.cnaeCode, parsed.cnaeDesc, parsed.nomeFantasia || parsed.razaoSocial);
         return {
             cnpj: parsed.cnpj || cnpj,
@@ -228,7 +202,7 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
                 if (Array.isArray(rows)) {
                     rows.forEach(r => {
                         const c = cleanDigits(r?.cnpj);
-                        if (c && r?.category) {
+                        if (c && r?.category && String(r.category) !== 'Outros') {
                             result.set(c, String(r.category));
                             missing.delete(c);
                         }
@@ -241,7 +215,8 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
     }
 
     // 2. Consulta até maxExternalLookups CNPJs novos na BrasilAPI e grava no cache
-    const limitExternal = Math.max(0, Math.min(50, Number(maxExternalLookups) || MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC));
+    const requestedLimit = Number(maxExternalLookups);
+    const limitExternal = Math.max(0, Math.min(50, Number.isFinite(requestedLimit) ? requestedLimit : MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC));
     const toFetch = Array.from(missing).slice(0, limitExternal);
     if (toFetch.length === 0) return result;
 
@@ -252,7 +227,9 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
         batch.forEach(row => {
             if (row && row.cnpj && row.category) {
                 result.set(row.cnpj, row.category);
-                fetchedRows.push(row);
+                // 'Outros' não é cacheado: se o mapeamento melhorar, o CNPJ
+                // pode ser resolvido numa sincronização futura.
+                if (row.category !== 'Outros') fetchedRows.push(row);
             }
         });
     }
