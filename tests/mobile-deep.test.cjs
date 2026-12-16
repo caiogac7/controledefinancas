@@ -50,3 +50,14 @@ test('listas, formulários e modal bottom sheet no mobile', () => {
   assert.ok(css.includes('border-radius: 26px 26px 0 0'));
   assert.ok(css.includes('env(safe-area-inset-bottom'));
 });
+
+test('carrossel de cartões rola por toque no iOS sem corte visual', () => {
+  const css = read('css/mobile.css');
+  assert.ok(css.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
+  assert.ok(css.includes('#dashboard-bank-balances {'));
+  assert.ok(css.includes('overflow-x: auto !important'));
+  assert.ok(css.includes('-webkit-overflow-scrolling: touch'));
+  assert.ok(css.includes('touch-action: pan-x pan-y'));
+  assert.ok(css.includes('flex: 0 0 min(84%, 320px) !important'));
+  assert.ok(css.includes('min-width: 0 !important'));
+});
