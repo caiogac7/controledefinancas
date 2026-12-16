@@ -434,6 +434,21 @@ test('CNPJ categorizer extrai CNPJ valido, mapeia CNAE corretamente e usa cache/
     assert.equal(mapPluggyCategory('Shopping', 'MP*VITORCARNES', true), 'Alimentação');
     assert.equal(mapPluggyCategory('Shopping', 'LuizLanches', true), 'Alimentação');
     assert.equal(mapPluggyCategory('Shopping', 'MERCADOLIVRE*WINNER', true), 'Compras');
+    // Cobertura: descrição e categoria Pluggy mais amplas
+    assert.equal(mapPluggyCategory('Shopping', 'RAIA DROGASIL SA', true), 'Saúde');
+    assert.equal(mapPluggyCategory('Shopping', 'IFD*CAVANA BURGU', true), 'Alimentação');
+    assert.equal(mapPluggyCategory('Shopping', 'MERCADO PAGO', true), 'Compras');
+    assert.equal(mapPluggyCategory('Clothing', 'LOJA X', true), 'Vestuário');
+    assert.equal(mapPluggyCategory('Entertainment', 'CINEMA X', true), 'Lazer');
+    assert.equal(mapPluggyCategory('Pets', 'PET X', true), 'Pets');
+    // CNPJ puro de 14 dígitos na descrição de Pix, validado pelos dígitos
+    assert.equal(extractCnpjFromPluggyTx({ description: 'PIX 00000000000191 LOJA' }), '00000000000191');
+    assert.equal(extractCnpjFromPluggyTx({ description: 'PEDIDO 12345678000199' }), '');
+    assert.equal(extractCnpjFromPluggyTx({ payment_data: { receiver: { taxId: '00.000.000/0001-91' } } }), '00000000000191');
+    // CNAE de divisões antes sem mapeamento
+    assert.equal(mapCnaeToCategory('5510801', 'Hotéis'), 'Lazer');
+    assert.equal(mapCnaeToCategory('4511101', 'Comércio de automóveis'), 'Transporte');
+    assert.equal(mapCnaeToCategory('1011201', 'Frigorífico'), 'Alimentação');
 
     const origFetch = global.fetch;
     global.fetch = async (url) => {

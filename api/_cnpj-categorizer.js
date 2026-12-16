@@ -1,5 +1,5 @@
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
-const MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC = 8;
+const MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC = 16;
 const BRASIL_API_TIMEOUT_MS = 4500;
 
 function cleanDigits(raw) {
@@ -29,13 +29,14 @@ function isValidCnpj(raw) {
 
 function extractCnpjFromPluggyTx(tx) {
     if (!tx || typeof tx !== 'object') return '';
+    const receiver = tx.paymentData?.receiver || tx.payment_data?.receiver || tx.raw_data?.paymentData?.receiver || tx.raw_data?.payment_data?.receiver || {};
     const candidates = [
-        tx.merchant?.cnpj,
-        tx.merchant_data?.cnpj,
-        tx.raw_data?.merchant?.cnpj,
-        tx.paymentData?.receiver?.documentNumber?.value,
-        tx.payment_data?.receiver?.documentNumber?.value,
-        tx.raw_data?.paymentData?.receiver?.documentNumber?.value
+        tx.merchant?.cnpj, tx.merchant?.taxId, tx.merchant?.document,
+        tx.merchant_data?.cnpj, tx.merchant_data?.taxId, tx.merchant_data?.document,
+        tx.raw_data?.merchant?.cnpj, tx.raw_data?.merchant?.taxId,
+        receiver?.documentNumber?.value, receiver?.documentNumber,
+        receiver?.document_number?.value, receiver?.document_number,
+        receiver?.taxId, receiver?.cpfCnpj, receiver?.document
     ];
 
     for (let i = 0; i < candidates.length; i += 1) {
@@ -43,10 +44,17 @@ function extractCnpjFromPluggyTx(tx) {
         if (isValidCnpj(digits)) return digits;
     }
 
-    const formattedMatch = String(tx.desc || tx.description || tx.raw_description || '').match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/);
+    const descText = String(tx.desc || tx.description || tx.raw_description || tx.raw_data?.description || '');
+    const formattedMatch = descText.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/);
     if (formattedMatch) {
         const digits = cleanDigits(formattedMatch[0]);
         if (isValidCnpj(digits)) return digits;
+    }
+    // CNPJ puro de 14 dígitos na descrição (comum em Pix): os dígitos
+    // verificadores filtram números de pedido/protocolo que não são CNPJ.
+    const pureMatches = descText.match(/\b\d{14}\b/g) || [];
+    for (let i = 0; i < pureMatches.length; i += 1) {
+        if (isValidCnpj(pureMatches[i])) return pureMatches[i];
     }
 
     return '';
@@ -74,6 +82,14 @@ function mapCnaeToCategory(cnaeCode, cnaeDesc = '', merchantName = '') {
         if (div2 === '58' || div2 === '59' || div2 === '60' || div2 === '62' || div2 === '63') return 'Lazer';
         if (div2 === '75') return 'Pets';
         if (cls4 === '4753' || cls4 === '4754' || cls4 === '4755' || cls4 === '4759') return 'Casa';
+        if (div2 === '45') return 'Transporte';
+        if (div2 === '10' || div2 === '11') return 'Alimentação';
+        if (div2 === '13' || div2 === '14' || div2 === '15' || div2 === '96') return 'Vestuário';
+        if (div2 === '31' || div2 === '81' || div2 === '95') return 'Casa';
+        if (div2 === '55' || div2 === '79' || div2 === '90' || div2 === '91' || div2 === '92' || div2 === '93') return 'Lazer';
+        if (cls4 === '4742' || cls4 === '4743') return 'Moradia';
+        if (cls4 === '4774') return 'Saúde';
+        if (cls4 === '4762' || cls4 === '4763') return 'Lazer';
     }
 
     if (/supermercado|hipermercado|mercearia|padaria|panificadora|restaurante|lanchonete|lanches?|aliment|hortifruti|açougue|acougue|carnes|cafeteria|doceria/.test(text)) return 'Alimentação';
@@ -221,8 +237,8 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
     if (toFetch.length === 0) return result;
 
     const fetchedRows = [];
-    for (let i = 0; i < toFetch.length; i += 4) {
-        const chunk = toFetch.slice(i, i + 4);
+    for (let i = 0; i < toFetch.length; i += 8) {
+        const chunk = toFetch.slice(i, i + 8);
         const batch = await Promise.all(chunk.map(fetchCnpjFromBrasilApi));
         batch.forEach(row => {
             if (row && row.cnpj && row.category) {

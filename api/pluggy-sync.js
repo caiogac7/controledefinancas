@@ -351,14 +351,22 @@ function mapPluggyCategory(rawCat, desc, isExpense) {
     // Descrição do estabelecimento vence a categoria genérica do Pluggy:
     // posto e açougue/lanche costumam vir como "Shopping" e caíam em Compras.
     const dn = d.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (/\bposto\b|combust|gasolina|etanol|diesel|estacionamento|pedagio/.test(dn)) return 'Transporte';
-    if (!dn.includes('mercadolivre') && /acougue|carnes|lanche|lanchonete|restaurante|padaria|hortifruti|supermercado|mercearia/.test(dn)) return 'Alimentação';
+    if (/\bposto\b|combust|gasolina|etanol|diesel|estacionamento|pedagio|\buber\b|99app|99pop/.test(dn)) return 'Transporte';
+    if (/farmacia|drogaria|\braia\b|pague menos|ultrafarma/.test(dn)) return 'Saúde';
+    if (/petshop|pet shop|veterinar/.test(dn)) return 'Pets';
+    if (/faculdade|universidade|escola|unicesumar/.test(dn)) return 'Educação';
+    if (!dn.includes('mercadolivre') && !dn.includes('mercado pago') && /acougue|carnes|lanche|lanchonete|restaurante|padaria|hortifruti|supermercado|mercearia|ifood|ifd\*|mercado|biscoitao|pizzaria|hamburguer|burger|sushi/.test(dn)) return 'Alimentação';
     if (c.includes('food') || c.includes('restaurant') || c.includes('groceries') || c.includes('aliment') || c.includes('supermarket')) return 'Alimentação';
     if (c.includes('transport') || c.includes('automotive') || c.includes('taxi') || c.includes('fuel')) return 'Transporte';
     if (c.includes('housing') || c.includes('utilities') || c.includes('rent') || c.includes('moradia')) return 'Casa';
     if (c.includes('health') || c.includes('pharmacy') || c.includes('medical') || c.includes('saúde')) return 'Saúde';
     if (c.includes('education') || c.includes('educação')) return 'Educação';
     if (c.includes('service') || c.includes('subscription') || c.includes('digital') || c.includes('telecom')) return 'Assinatura';
+    if (c.includes('clothing') || c.includes('apparel') || c.includes('fashion') || c.includes('beauty') || c.includes('personal care')) return 'Vestuário';
+    if (c.includes('entertainment') || c.includes('leisure') || c.includes('travel') || c.includes('hotel') || c.includes('airline')) return 'Lazer';
+    if (c.includes('pet')) return 'Pets';
+    if (c.includes('home') || c.includes('furniture') || c.includes('appliance')) return 'Casa';
+    if (c.includes('bank') || c.includes('fee') || c.includes('interest') || c.includes('loan') || c.includes('insurance')) return 'Outros';
     return 'Compras';
 }
 
