@@ -6,6 +6,18 @@
     <title>Controle de Finanças</title>
     <meta name="description" content="Controle de Finanças Alpha - Gestão financeira pessoal, cartões de crédito e conciliação bancária simplificada." />
 
+    <script>
+    (function(){try{
+      var t=localStorage.getItem('financas_theme');
+      var dark=t!=='light';
+      document.documentElement.classList.toggle('dark',dark);
+      document.documentElement.classList.toggle('light',!dark);
+      var hasSession=false;
+      for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i)||'';
+        if(k.indexOf('sb-')===0&&k.indexOf('-auth-token')>-1&&localStorage.getItem(k)){hasSession=true;break;}}
+      if(hasSession)document.documentElement.classList.add('booting');
+    }catch(e){}})();
+    </script>
     <!-- Suporte a PWA Standalone no iOS (Safari) -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -17,7 +29,7 @@
 
     <!-- Suporte a PWA Standalone no Android e navegadores modernos -->
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#FF2E4D" />
+    <meta name="theme-color" content="#C81E3A" />
     <link rel="manifest" href="/manifest.json" />
 
     <!-- Favicon Oficial Vermelho em SVG Data URI (Alta Definição e Resolução Imediata) -->
@@ -30,15 +42,8 @@
     <!-- Google Identity Services (Login Nativo via One Tap / Popup) -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 
-    <!-- SDK Oficial Pluggy Connect (Open Finance) com versão fixa, SRI e defer -->
-    <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js" defer integrity="sha384-EfJtVYPBw2vssrS8cou8sSUccnxm72OwXqa4V+b1injWH0avP4mtCJr2XM6Sb2/7" crossorigin="anonymous"></script>
-
-    <script src="js/icons.js?v=20261205_v50" defer></script>
-
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" defer integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/lucide@1.87.0/dist/umd/lucide.min.js" defer integrity="sha384-hY3gX3jXU9/owpE55el1ZsORvqps6xKatXwyrturAFWmN03fEBs5qN6Bavi4Xpum" crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer crossorigin="anonymous"></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -46,6 +51,12 @@
 
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-[100dvh] w-full max-w-full overflow-x-hidden antialiased selection:bg-[#FF2E4D] selection:text-white transition-colors duration-200 notranslate" translate="no">
+    <a href="#app-screen" class="skip-link">Ir para o conteúdo</a>
+    <div id="boot-splash" role="status" aria-label="Carregando Controle de Finanças">
+        <strong style="font-size:20px">Controle de Finanças</strong>
+        <div class="boot-skeleton" aria-hidden="true"><div></div><div></div><div></div></div>
+    </div>
+    <div id="global-toast-container" aria-live="polite" aria-atomic="false"></div>
 
     <!-- ========================================== -->
     <!-- TELA DE LOGIN / CADASTRO                   -->
@@ -3754,7 +3765,8 @@
     </div>
 
     <script src="js/finance-core.js?v=20261205_v50"></script>
-    <script src="js/bootstrap.js?v=20261205_v50"></script>
+    <script src="js/ux-a11y.js?v=20261216_ux1" defer></script>
+    <script src="js/bootstrap.js?v=20261216_ux1"></script>
 
 </body>
 </html>

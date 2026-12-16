@@ -1838,14 +1838,15 @@
         }
 
         function initTheme() {
-            // Padrão absoluto: Dark Fintech com detalhes vermelhos
-            document.documentElement.classList.add('dark');
-            document.documentElement.classList.remove('light');
+            let saved = null;
+            try { saved = localStorage.getItem('financas_theme'); } catch (_) {}
+            const isDark = saved !== 'light';
+            document.documentElement.classList.toggle('dark', isDark);
+            document.documentElement.classList.toggle('light', !isDark);
             if (document.body) {
-                document.body.classList.add('dark');
-                document.body.classList.remove('light');
+                document.body.classList.toggle('dark', isDark);
+                document.body.classList.toggle('light', !isDark);
             }
-            try { localStorage.setItem('financas_theme', 'dark'); } catch (_) {}
             updateThemeIcon();
         }
 
@@ -6725,6 +6726,9 @@ function openBankModal() {
                 }
             }
 
+            if (typeof PluggyConnect === 'undefined' && typeof window.ensureLazyScript === 'function') {
+                await window.ensureLazyScript('pluggy');
+            }
             if (typeof PluggyConnect === 'undefined') {
                 alert('O SDK do Pluggy Connect não pôde ser carregado. Verifique sua conexão com a internet.');
                 return;
@@ -9414,6 +9418,16 @@ function openBankModal() {
             if (_activeViewName === 'settings' && typeof updateHelpTipsToggleUI === 'function') {
                 updateHelpTipsToggleUI();
             }
+            document.title = `${_VIEW_PAGE_TITLES[_activeViewName] || 'Controle de Finanças'} · Controle de Finanças`;
+            ['desk', 'drawer', 'mob'].forEach(prefix => {
+                views.forEach(v => {
+                    const btn = document.getElementById(`nav-${prefix}-${v}`);
+                    if (btn) {
+                        if (v === _activeViewName) btn.setAttribute('aria-current', 'page');
+                        else btn.removeAttribute('aria-current');
+                    }
+                });
+            });
             const activeSection = document.getElementById(`view-${_activeViewName}`);
             refreshLucideIcons(activeSection);
             if (typeof updateBatchActionBarUI === 'function') {
@@ -13431,7 +13445,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             if (!container) {
                 container = document.createElement('div');
                 container.id = 'global-toast-container';
-                container.className = 'fixed bottom-6 right-6 z-[99999] flex flex-col gap-2 max-w-sm pointer-events-none';
+                container.setAttribute('aria-live', 'polite');
                 document.body.appendChild(container);
             }
             const toast = document.createElement('div');
@@ -13443,7 +13457,8 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             } else if (type === 'info') {
                 colorClass = 'bg-slate-900/95 border-indigo-500/60 text-indigo-200 backdrop-blur-md shadow-indigo-950/50';
             }
-            toast.className = `p-4 rounded-2xl shadow-2xl border text-xs font-bold transition-all duration-300 transform translate-y-4 opacity-0 pointer-events-auto flex items-center gap-2.5 ${colorClass}`;
+            toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+            toast.className = `p-4 rounded-2xl shadow-2xl border text-[13px] font-bold transition-all duration-300 transform translate-y-4 opacity-0 pointer-events-auto flex items-center gap-2.5 ${colorClass}`;
             toast.textContent = message;
             container.appendChild(toast);
             requestAnimationFrame(() => {
