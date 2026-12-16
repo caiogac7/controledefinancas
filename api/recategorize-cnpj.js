@@ -88,7 +88,7 @@ module.exports = async function handler(req, res) {
             serviceKey,
             anonKey,
             authHeader: `Bearer ${authCheck.jwt}`,
-            maxExternalLookups: 12
+            maxExternalLookups: 25
         });
 
         const idsByCategory = new Map();
