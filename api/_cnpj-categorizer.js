@@ -67,7 +67,7 @@ function mapCnaeToCategory(cnaeCode, cnaeDesc = '', merchantName = '') {
     if (hasCode) {
         if (div2 === '56' || cls4 === '4711' || cls4 === '4712' || group3 === '472') return 'Alimentação';
         if (div2 === '86' || cls4 === '4771' || cls4 === '4773') return 'Saúde';
-        if (div2 === '49' || div2 === '50' || div2 === '51' || div2 === '52' || cls4 === '4731' || cls4 === '4520' || cls4 === '4530') return 'Transporte';
+        if (div2 === '49' || div2 === '50' || div2 === '51' || div2 === '52' || cls4 === '4731' || cls4 === '4732' || cls4 === '4520' || cls4 === '4530') return 'Transporte';
         if (div2 === '85' || cls4 === '4761') return 'Educação';
         if (div2 === '35' || div2 === '36' || div2 === '61' || cls4 === '4744' || cls4 === '4741' || cls4 === '4784' || div2 === '68') return 'Moradia';
         if (cls4 === '4781' || cls4 === '4782' || cls4 === '4772' || cls4 === '9602') return 'Vestuário';
@@ -76,7 +76,7 @@ function mapCnaeToCategory(cnaeCode, cnaeDesc = '', merchantName = '') {
         if (cls4 === '4753' || cls4 === '4754' || cls4 === '4755' || cls4 === '4759') return 'Casa';
     }
 
-    if (/supermercado|hipermercado|mercearia|padaria|panificadora|restaurante|lanchonete|aliment|hortifruti|açougue|acougue|cafeteria|doceria/.test(text)) return 'Alimentação';
+    if (/supermercado|hipermercado|mercearia|padaria|panificadora|restaurante|lanchonete|lanches?|aliment|hortifruti|açougue|acougue|carnes|cafeteria|doceria/.test(text)) return 'Alimentação';
     if (/farmác|farmac|drogaria|médic|medic|clínic|clinic|hospital|odont|dentist|laboratór|laborator|ótica|otica|saúde|saude/.test(text)) return 'Saúde';
     if (/combust[ií]ve|posto|estacionamento|transporte|rodovi|uber|99app|oficina|mecânic|mecanic|autopeç|autopec|pedágio|pedagio/.test(text)) return 'Transporte';
     if (/educa[çc][aã]o|escola|faculdade|universidade|curso|ensino|livraria|papelaria/.test(text)) return 'Educação';

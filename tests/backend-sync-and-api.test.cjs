@@ -419,6 +419,21 @@ test('CNPJ categorizer extrai CNPJ valido, mapeia CNAE corretamente e usa cache/
     // CNAE específico vence palavra enganosa no nome fantasia
     assert.equal(mapCnaeToCategory('4771701', 'Comércio varejista de produtos farmacêuticos', 'Mercado Alimentos'), 'Saúde');
     assert.equal(mapCnaeToCategory('4781400', 'Comércio varejista de artigos do vestuário', 'Alimentos da Moda'), 'Vestuário');
+    // Posto em Transporte; açougue/lanche em Alimentação (CNAE e nome)
+    assert.equal(mapCnaeToCategory('4732600', 'Comércio varejista de lubrificantes'), 'Transporte');
+    assert.equal(mapCnaeToCategory('4722901', 'Comércio varejista de carnes - açougues'), 'Alimentação');
+    assert.equal(mapCnaeToCategory('5611203', 'Lanchonetes, casas de chá, de sucos e similares'), 'Alimentação');
+    assert.equal(mapCnaeToCategory('', '', 'VITORCARNES'), 'Alimentação');
+    assert.equal(mapCnaeToCategory('', '', 'LuizLanches'), 'Alimentação');
+    assert.equal(mapCnaeToCategory('', '', 'POSTO VALE PARAISO'), 'Transporte');
+
+    // Descrição vence categoria genérica "Shopping" do Pluggy
+    const { mapPluggyCategory } = require('../api/pluggy-sync.js');
+    assert.equal(mapPluggyCategory('Shopping', 'POSTO VALE PARAISO', true), 'Transporte');
+    assert.equal(mapPluggyCategory('Shopping', 'POSTO TREVO ERMITAGE', true), 'Transporte');
+    assert.equal(mapPluggyCategory('Shopping', 'MP*VITORCARNES', true), 'Alimentação');
+    assert.equal(mapPluggyCategory('Shopping', 'LuizLanches', true), 'Alimentação');
+    assert.equal(mapPluggyCategory('Shopping', 'MERCADOLIVRE*WINNER', true), 'Compras');
 
     const origFetch = global.fetch;
     global.fetch = async (url) => {
