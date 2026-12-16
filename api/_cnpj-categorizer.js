@@ -1,6 +1,10 @@
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC = 16;
 const BRASIL_API_TIMEOUT_MS = 4500;
+// 'Outros' cacheado vale como "já tentado" por 30 dias: sem isso, CNPJs
+// irresolúveis (intermediário, CNAE genérico) eram recontados a cada clique
+// e o retroativo nunca terminava. Depois do TTL, tenta de novo.
+const OUTROS_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function cleanDigits(raw) {
     return String(raw || '').replace(/\D+/g, '');
@@ -189,10 +193,18 @@ async function fetchCnpjFromBrasilApi(cnpj) {
     return null;
 }
 
-async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_URL, serviceKey = '', anonKey = '', authHeader = '', maxExternalLookups = MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC } = {}) {
+async function resolveCategoriesByCnpjDetailed(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_URL, serviceKey = '', anonKey = '', authHeader = '', maxExternalLookups = MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC } = {}) {
     const result = new Map();
+    const attempted = new Set();
+    const unresolvable = new Set();
     const uniqueCnpjs = Array.from(new Set((Array.isArray(cnpjs) ? cnpjs : []).map(cleanDigits).filter(isValidCnpj)));
-    if (uniqueCnpjs.length === 0) return result;
+    const finish = (notAttempted) => ({
+        categories: result,
+        attempted: Array.from(attempted),
+        unresolvable: Array.from(unresolvable),
+        notAttempted: Array.from(notAttempted || [])
+    });
+    if (uniqueCnpjs.length === 0) return finish([]);
 
     const cleanUrl = String(supabaseUrl || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
     const key = String(serviceKey || '').trim();
@@ -205,7 +217,7 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
         try {
             const inFilter = uniqueCnpjs.map(c => `"${c}"`).join(',');
             const cacheResp = await fetch(
-                `${cleanUrl}/rest/v1/cnpj_category_cache?select=cnpj,category&cnpj=in.(${encodeURIComponent(inFilter)})`,
+                `${cleanUrl}/rest/v1/cnpj_category_cache?select=cnpj,category,updated_at&cnpj=in.(${encodeURIComponent(inFilter)})`,
                 {
                     headers: {
                         'apikey': readApiKey,
@@ -218,8 +230,18 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
                 if (Array.isArray(rows)) {
                     rows.forEach(r => {
                         const c = cleanDigits(r?.cnpj);
-                        if (c && r?.category && String(r.category) !== 'Outros') {
+                        if (!c || !r?.category) return;
+                        if (String(r.category) !== 'Outros') {
                             result.set(c, String(r.category));
+                            attempted.add(c);
+                            missing.delete(c);
+                            return;
+                        }
+                        const ageMs = Date.now() - Date.parse(r.updated_at || '');
+                        if (Number.isFinite(ageMs) && ageMs < OUTROS_CACHE_TTL_MS) {
+                            result.set(c, 'Outros');
+                            attempted.add(c);
+                            unresolvable.add(c);
                             missing.delete(c);
                         }
                     });
@@ -233,31 +255,43 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
     // 2. Consulta até maxExternalLookups CNPJs novos na BrasilAPI e grava no cache
     const requestedLimit = Number(maxExternalLookups);
     const limitExternal = Math.max(0, Math.min(50, Number.isFinite(requestedLimit) ? requestedLimit : MAX_EXTERNAL_CNPJ_LOOKUPS_PER_SYNC));
-    const toFetch = Array.from(missing).slice(0, limitExternal);
-    if (toFetch.length === 0) return result;
+    const missingList = Array.from(missing);
+    const toFetch = missingList.slice(0, limitExternal);
+    const notAttempted = missingList.slice(limitExternal);
+    if (toFetch.length === 0) return finish(notAttempted);
 
     const fetchedRows = [];
     for (let i = 0; i < toFetch.length; i += 8) {
         const chunk = toFetch.slice(i, i + 8);
         const batch = await Promise.all(chunk.map(fetchCnpjFromBrasilApi));
-        batch.forEach(row => {
+        chunk.forEach((cnpj, idx) => {
+            attempted.add(cnpj);
+            const row = batch[idx];
             if (row && row.cnpj && row.category) {
                 result.set(row.cnpj, row.category);
-                // 'Outros' não é cacheado: se o mapeamento melhorar, o CNPJ
-                // pode ser resolvido numa sincronização futura.
-                if (row.category !== 'Outros') fetchedRows.push(row);
+                if (row.category === 'Outros') unresolvable.add(cnpj);
+                // Cacheia também 'Outros' (com TTL na leitura): marca o CNPJ
+                // como tentado e impede o loop de recontagem a cada clique.
+                fetchedRows.push(row);
+            } else {
+                // Provedor não respondeu/não achou: tentado neste clique,
+                // mas sem cache, para poder tentar numa sincronização futura.
+                unresolvable.add(cnpj);
             }
         });
     }
 
-    if (fetchedRows.length > 0 && key) {
+    // Grava o cache com service key ou com o JWT do usuário (policy de
+    // INSERT/UPDATE para authenticated em sql/008). Sem gravar, cada clique
+    // recomeçava do mesmo lote e o retroativo nunca progredia.
+    if (fetchedRows.length > 0 && readApiKey && bearer) {
         try {
             await fetch(`${cleanUrl}/rest/v1/cnpj_category_cache?on_conflict=cnpj`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'apikey': key,
-                    'Authorization': `Bearer ${key}`,
+                    'apikey': readApiKey,
+                    'Authorization': bearer,
                     'Prefer': 'resolution=merge-duplicates,return=minimal'
                 },
                 body: JSON.stringify(fetchedRows)
@@ -267,7 +301,12 @@ async function resolveCategoriesByCnpj(cnpjs, { supabaseUrl = DEFAULT_SUPABASE_U
         }
     }
 
-    return result;
+    return finish(notAttempted);
+}
+
+async function resolveCategoriesByCnpj(cnpjs, options = {}) {
+    const { categories } = await resolveCategoriesByCnpjDetailed(cnpjs, options);
+    return categories;
 }
 
 module.exports = {
@@ -275,6 +314,7 @@ module.exports = {
     isValidCnpj,
     extractCnpjFromPluggyTx,
     mapCnaeToCategory,
-    resolveCategoriesByCnpj
+    resolveCategoriesByCnpj,
+    resolveCategoriesByCnpjDetailed
 };
 

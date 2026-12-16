@@ -485,6 +485,8 @@
             let msg = `Concluído: ${data.scanned || 0} extrato(s) analisado(s), ${data.cnpjsFound || 0} CNPJ(s) encontrado(s) e ${data.updatedCount || 0} atualizado(s).`;
             if (Number(data.remainingUnresolved || 0) > 0) {
                 msg += ` Ainda restam ${data.remainingUnresolved} CNPJ(s) inédito(s) — clique novamente para continuar o próximo lote.`;
+            } else if (Number(data.unresolvableCnpjs || 0) > 0) {
+                msg += ` ${data.unresolvableCnpjs} CNPJ(s) sem categoria definida (intermediário ou CNAE genérico) — concluído, não precisa clicar de novo.`;
             }
             setStatus(msg, false);
 
