@@ -1,5 +1,5 @@
 const { applySecureCors, verifySupabaseUserJwt } = require('./_security');
-const { extractCnpjFromPluggyTx, resolveCategoriesByCnpj } = require('./_cnpj-categorizer');
+const { extractCnpjFromPluggyTx, resolveCategoriesByCnpjDetailed } = require('./_cnpj-categorizer');
 
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
@@ -79,17 +79,22 @@ module.exports = async function handler(req, res) {
                 cnpjsFound: 0,
                 resolvedCnpjs: 0,
                 updatedCount: 0,
-                remainingUnresolved: 0
+                remainingUnresolved: 0,
+                unresolvableCnpjs: 0,
+                attemptedCnpjs: 0
             });
         }
 
-        const cnpjCategories = await resolveCategoriesByCnpj(Array.from(uniqueCnpjs), {
+        // Limite alto o bastante para tentar todos os CNPJs típicos num
+        // clique só; o que passar do limite é o único "restante" real.
+        const detailed = await resolveCategoriesByCnpjDetailed(Array.from(uniqueCnpjs), {
             supabaseUrl,
             serviceKey,
             anonKey,
             authHeader: `Bearer ${authCheck.jwt}`,
-            maxExternalLookups: 25
+            maxExternalLookups: 50
         });
+        const cnpjCategories = detailed.categories;
 
         const idsByCategory = new Map();
         for (let i = 0; i < rowCnpjList.length; i += 1) {
@@ -125,18 +130,22 @@ module.exports = async function handler(req, res) {
             }
         }
 
-        let remainingUnresolved = 0;
-        uniqueCnpjs.forEach(c => {
-            if (!cnpjCategories.has(c) || cnpjCategories.get(c) === 'Outros') remainingUnresolved += 1;
-        });
+        // remainingUnresolved = só CNPJs ainda NÃO tentados (passaram do
+        // limite do clique). CNPJ tentado e irresolúvel (intermediário,
+        // CNAE genérico -> 'Outros', provedor sem resposta) não é pendência:
+        // contá-lo aqui fazia a tela pedir clique de novo para sempre,
+        // sempre com o mesmo número.
+        const resolvedCnpjs = Array.from(cnpjCategories.values()).filter(c => c && c !== 'Outros').length;
 
         return res.status(200).json({
             ok: true,
             scanned: statements.length,
             cnpjsFound: uniqueCnpjs.size,
-            resolvedCnpjs: cnpjCategories.size,
+            resolvedCnpjs,
             updatedCount,
-            remainingUnresolved
+            remainingUnresolved: detailed.notAttempted.length,
+            unresolvableCnpjs: detailed.unresolvable.length,
+            attemptedCnpjs: detailed.attempted.length
         });
     } catch (err) {
         console.error('[RecategorizeCNPJ] Erro inesperado:', err?.message || err);

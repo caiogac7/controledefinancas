@@ -548,3 +548,109 @@ test('POST /api/recategorize-cnpj exige auth (401) e atualiza extrato com CNPJ v
         global.fetch = origFetch;
     }
 });
+
+test('recategorização termina: irresolúvel tentado não conta como restante', async () => {
+    const { resolveCategoriesByCnpjDetailed } = require('../api/_cnpj-categorizer.js');
+    const recategorizeHandler = require('../api/recategorize-cnpj.js');
+    const origFetch = global.fetch;
+    let cacheWrites = 0;
+
+    global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.includes('/auth/v1/user')) {
+            return { ok: true, json: async () => ({ id: 'user-cnpj-2', email: 'u@x.com' }) };
+        }
+        if (u.includes('/rest/v1/bank_statements') && (!opts?.method || opts.method === 'GET')) {
+            return {
+                ok: true,
+                json: async () => ([
+                    { id: 201, description: 'INTERMEDIARIO', pluggy_category: 'Compras', merchant_data: { cnpj: '00.000.000/0001-91' } }
+                ])
+            };
+        }
+        if (u.includes('cnpj_category_cache') && u.includes('on_conflict')) {
+            cacheWrites += 1;
+            return { ok: true, status: 201, json: async () => ([]) };
+        }
+        if (u.includes('cnpj_category_cache')) {
+            // 'Outros' fresco no cache = já tentado, não é pendência
+            return { ok: true, json: async () => ([{ cnpj: '00000000000191', category: 'Outros', updated_at: new Date().toISOString() }]) };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+
+    try {
+        const detailed = await resolveCategoriesByCnpjDetailed(['00000000000191'], {
+            supabaseUrl: 'https://example.supabase.co',
+            anonKey: 'anon-key',
+            authHeader: 'Bearer user-jwt',
+            maxExternalLookups: 50
+        });
+        assert.deepEqual(detailed.unresolvable, ['00000000000191']);
+        assert.deepEqual(detailed.notAttempted, []);
+
+        const res = createHttpMock();
+        await recategorizeHandler({
+            method: 'POST',
+            headers: { origin: 'https://controledefinancas.vercel.app', authorization: 'Bearer test-token' }
+        }, res);
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.cnpjsFound, 1);
+        assert.equal(res.body.remainingUnresolved, 0);
+        assert.equal(res.body.unresolvableCnpjs, 1);
+        assert.equal(cacheWrites, 0); // nada novo para gravar: já estava tentado
+    } finally {
+        global.fetch = origFetch;
+    }
+});
+
+test('limite por clique gera restante real e cache grava sem service key', async () => {
+    const { resolveCategoriesByCnpjDetailed } = require('../api/_cnpj-categorizer.js');
+    const origFetch = global.fetch;
+    let cacheWriteBody = null;
+
+    // Três CNPJs válidos; provedor devolve CNAE genérico -> 'Outros'
+    const cnpjs = ['00000000000191', '11222333000181', '34028316000103'];
+    global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.includes('cnpj_category_cache') && u.includes('on_conflict')) {
+            cacheWriteBody = JSON.parse(opts.body);
+            return { ok: true, status: 201, json: async () => ([]) };
+        }
+        if (u.includes('cnpj_category_cache')) {
+            return { ok: true, json: async () => [] };
+        }
+        const match = u.match(/(\d{14})/);
+        if (match) {
+            return {
+                ok: true,
+                json: async () => ({
+                    cnpj: match[1],
+                    razao_social: 'INTERMEDIARIO PAGAMENTOS SA',
+                    nome_fantasia: '',
+                    cnae_fiscal: 6619302,
+                    cnae_fiscal_descricao: 'Correspondentes de instituições financeiras'
+                })
+            };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+
+    try {
+        const detailed = await resolveCategoriesByCnpjDetailed(cnpjs, {
+            supabaseUrl: 'https://example.supabase.co',
+            anonKey: 'anon-key',
+            authHeader: 'Bearer user-jwt',
+            maxExternalLookups: 2
+        });
+        assert.equal(detailed.attempted.length, 2);
+        assert.equal(detailed.unresolvable.length, 2);
+        assert.equal(detailed.notAttempted.length, 1);
+        // 'Outros' tentado é gravado no cache mesmo sem service key (JWT do usuário)
+        assert.ok(Array.isArray(cacheWriteBody));
+        assert.equal(cacheWriteBody.length, 2);
+        assert.equal(cacheWriteBody[0].category, 'Outros');
+    } finally {
+        global.fetch = origFetch;
+    }
+});
