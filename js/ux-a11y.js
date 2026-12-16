@@ -5,7 +5,7 @@
  */
 (function () {
     'use strict';
-    var VERSION = '20261216_boot2';
+    var VERSION = '20261216_mobile2';
 
     /* ---------- Lazy-load de scripts pesados (só sob demanda/idle) ---------- */
     var LAZY = {
@@ -196,8 +196,25 @@
         observer.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
     }
 
+    /* Título mobile acompanha a view ativa (header enxuto no iPhone). */
+    var MOBILE_TITLES = {
+        dashboard: 'Início', payables: 'A Pagar', fixed: 'Gastos Fixos',
+        planning: 'Planejamento', banks: 'Bancos', installments: 'Parceladas',
+        advisor: 'Consultor IA', reports: 'Relatórios', settings: 'Configurações'
+    };
+    function syncMobileTitle() {
+        var el = document.getElementById('mobile-page-title');
+        if (!el) return;
+        var active = document.querySelector('section[id^="view-"]:not(.hidden)');
+        if (!active) return;
+        var name = active.id.replace('view-', '');
+        el.textContent = MOBILE_TITLES[name] || 'Início';
+    }
+
     function init() {
         enhanceForms(document);
+        syncMobileTitle();
+        document.addEventListener('click', function () { setTimeout(syncMobileTitle, 60); }, true);
         watchDialogs();
         var menuBtn = document.getElementById('nav-mob-menu');
         if (menuBtn) {

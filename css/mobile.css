@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Mobile profundo (iPhone) — sistema visual, não só polimento.
+   Princípios: uma hierarquia por tela, número principal grande, densidade
+   baixa, toque >=44px, texto >=12px (conteúdo >=13px), safe-areas,
+   ação primária óbvia (FAB), listas escaneáveis, modal como bottom sheet.
+   Só apresentação: nenhuma lógica financeira vive aqui.
+   ========================================================================== */
+
+@media (max-width: 767px) {
+    :root {
+        --m-bg: #07080c;
+        --m-surface: #10131c;
+        --m-surface-2: #161b28;
+        --m-border: rgba(255, 255, 255, 0.09);
+        --m-text: #f4f6fb;
+        --m-muted: #a8b6c8;
+        --m-accent: #ff2e4d;
+        --m-radius: 20px;
+        --m-gap: 16px;
+        --m-pad: 16px;
+    }
+    html.light {
+        --m-bg: #eef1f6;
+        --m-surface: #ffffff;
+        --m-surface-2: #f4f6fa;
+        --m-border: rgba(15, 23, 42, 0.10);
+        --m-text: #0f172a;
+        --m-muted: #52627a;
+    }
+
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+        background: var(--m-bg) !important;
+        color: var(--m-text);
+        font-size: 15px;
+        line-height: 1.45;
+    }
+
+    /* ---------- Estrutura / respiro ---------- */
+    main > div { padding: 14px var(--m-pad) 24px !important; }
+    main section { margin-bottom: 0 !important; }
+    main section.space-y-5 > :not([hidden]) ~ :not([hidden]),
+    main section.space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: var(--m-gap) !important; }
+    #main-dashboard-grid { gap: 12px !important; }
+    #main-dashboard-grid > * { margin-bottom: 0 !important; }
+
+    /* ---------- Cards: superfície única e legível ---------- */
+    .pluggy-card, .card, [data-card], .pluggy-bank-card {
+        background: var(--m-surface) !important;
+        border: 1px solid var(--m-border) !important;
+        border-radius: var(--m-radius) !important;
+        box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 12px 28px -20px rgba(0,0,0,.8) !important;
+        padding: var(--m-pad) !important;
+    }
+    html.light .pluggy-card, html.light .card, html.light [data-card], html.light .pluggy-bank-card {
+        box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 12px 28px -22px rgba(15,23,42,.35) !important;
+    }
+    /* card dentro de card não vira caixa dentro de caixa */
+    .pluggy-card .pluggy-card, .card .card {
+        background: var(--m-surface-2) !important;
+        box-shadow: none !important;
+        border-radius: 16px !important;
+    }
+
+    /* ---------- Tipografia / hierarquia ---------- */
+    main h1, main h2 { font-size: 22px !important; line-height: 1.15 !important; letter-spacing: -0.02em; }
+    main h3 { font-size: 16px !important; line-height: 1.25 !important; letter-spacing: -0.01em; }
+    .text-\[9px\] { font-size: 11px !important; line-height: 1.3 !important; }
+    main p, main li { line-height: 1.45; }
+    /* rótulo de KPI: legível sem gritar */
+    [id^="widget-kpi-"] .uppercase { letter-spacing: 0.06em !important; }
+
+    /* ---------- Dashboard: saldo é o herói, resto é apoio ---------- */
+    #widget-kpi-balance {
+        background: linear-gradient(150deg, #1b0d16 0%, var(--m-surface) 62%) !important;
+        border-color: rgba(255, 46, 77, 0.35) !important;
+        padding: 18px !important;
+    }
+    html.light #widget-kpi-balance {
+        background: linear-gradient(150deg, #ffe9ee 0%, #ffffff 62%) !important;
+    }
+    #card-balance-current { font-size: 34px !important; line-height: 1.05 !important; letter-spacing: -0.03em; }
+    #card-balance { font-size: 20px !important; }
+    #card-income, #card-expense, #card-paid-pct { font-size: 21px !important; line-height: 1.1 !important; letter-spacing: -0.02em; }
+    #card-income-sub, #card-expense-sub { font-size: 12.5px !important; color: var(--m-muted) !important; }
+
+    /* gráficos: altura previsível, sem espremer legenda */
+    #widget-cashflow-donut canvas, #dashboard-balance-projection-canvas {
+        max-width: 100% !important;
+    }
+    #widget-cashflow-donut .grid { gap: 18px !important; }
+
+    /* contas/cartões: carrossel com encaixe e pista visual de rolagem */
+    #dashboard-bank-balances {
+        scroll-snap-type: x mandatory;
+        padding: 2px 2px 10px !important;
+        margin-inline: -2px;
+    }
+    #dashboard-bank-balances > * {
+        scroll-snap-align: start;
+        flex: 0 0 84% !important;
+        max-width: 320px;
+    }
+
+    /* ---------- Header: menu, título, mês, privacidade. Nada além. ---------- */
+    main > header > div { padding: 8px 12px !important; gap: 8px !important; }
+    #mobile-page-title {
+        display: block;
+        font-size: 16px; font-weight: 800; letter-spacing: -0.01em;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        max-width: 34vw;
+    }
+    #month-picker-wrapper { margin-left: auto; }
+    #month-picker-wrapper > div { padding: 2px !important; }
+    #month-picker-wrapper button { min-width: 44px !important; min-height: 44px !important; }
+    #current-month-label { font-size: 13.5px; }
+    header button[onclick="toggleDarkMode()"],
+    header button[onclick="switchView('settings')"] { display: none !important; }
+    #btn-header-privacy { min-width: 44px !important; min-height: 44px !important; }
+    #month-picker-popover { top: 54px !important; border-radius: 20px !important; padding: 16px !important; }
+    #picker-months-grid button { min-height: 48px !important; font-size: 14px !important; border-radius: 14px !important; }
+
+    /* ---------- Navegação inferior: estado ativo é pílula, não só cor ---------- */
+    nav.md\:hidden.fixed.bottom-0 {
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+        background: color-mix(in srgb, var(--m-surface) 92%, transparent) !important;
+        border-top: 1px solid var(--m-border) !important;
+        box-shadow: 0 -12px 32px -18px rgba(0,0,0,.8);
+    }
+    nav.md\:hidden.fixed.bottom-0 > button {
+        min-height: 52px !important;
+        border-radius: 16px;
+        gap: 2px;
+        color: var(--m-muted) !important;
+    }
+    nav.md\:hidden.fixed.bottom-0 > button span { font-size: 11px !important; font-weight: 700; }
+    nav.md\:hidden.fixed.bottom-0 > button[aria-current="page"] {
+        background: rgba(255, 46, 77, 0.14) !important;
+        color: #ff7a90 !important;
+    }
+    html.light nav.md\:hidden.fixed.bottom-0 > button[aria-current="page"] { color: #c81e3a !important; }
+    /* FAB: ação primária única, grande e acima da barra */
+    nav.md\:hidden.fixed.bottom-0 > button[aria-label="Novo Lançamento"] {
+        width: 56px !important; height: 56px !important;
+        margin-top: -26px !important;
+        border: 4px solid var(--m-bg);
+        box-shadow: 0 14px 28px -10px rgba(255,46,77,.65) !important;
+        color: #fff !important;
+    }
+
+    /* ---------- Drawer: lista de navegação de verdade ---------- */
+    #mobile-nav-drawer aside { width: min(320px, 88vw) !important; padding-inline: 16px !important; }
+    #mobile-nav-drawer nav button {
+        min-height: 52px !important;
+        font-size: 14.5px !important;
+        border-radius: 16px !important;
+        padding-inline: 14px !important;
+    }
+    #mobile-nav-drawer nav button svg, #mobile-nav-drawer nav button i { width: 20px !important; height: 20px !important; }
+
+    /* ---------- Listas / transações: escaneáveis ---------- */
+    .pluggy-tx-row {
+        min-height: 64px;
+        padding: 12px 14px !important;
+        gap: 12px !important;
+        border-radius: 16px !important;
+        background: var(--m-surface) !important;
+        border: 1px solid var(--m-border) !important;
+    }
+    [id$="-list"] { display: grid; gap: 10px; }
+    [id$="-list"] > * { margin-top: 0 !important; }
+    .tx-filter-bar {
+        display: flex; flex-wrap: nowrap; overflow-x: auto;
+        gap: 8px; padding-bottom: 6px;
+        scroll-snap-type: x proximity;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .tx-filter-bar::-webkit-scrollbar { display: none; }
+    .tx-filter-bar > * { flex: 0 0 auto; scroll-snap-align: start; }
+    .tx-filter-bar button, .tx-filter-bar select {
+        min-height: 44px !important;
+        padding-inline: 14px !important;
+        font-size: 13.5px !important;
+        border-radius: 999px !important;
+        white-space: nowrap;
+    }
+
+    /* ---------- Formulários ---------- */
+    label { font-size: 13.5px !important; font-weight: 700; }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    select, textarea {
+        min-height: 52px !important;
+        padding: 12px 14px !important;
+        font-size: 16px !important;
+        border-radius: 16px !important;
+        background: var(--m-surface-2) !important;
+        border: 1px solid var(--m-border) !important;
+        color: var(--m-text) !important;
+    }
+    input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; flex-shrink: 0; }
+    form .grid { gap: 14px !important; }
+
+    /* ---------- Modais = bottom sheet com ação fixa ---------- */
+    [id$="-modal"] { align-items: flex-end !important; padding: 0 !important; }
+    [id$="-modal"] > div {
+        width: 100% !important; max-width: 100% !important;
+        max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px) !important;
+        border-radius: 26px 26px 0 0 !important;
+        padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px)) !important;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+    [id$="-modal"] > div::before {
+        content: ""; display: block;
+        width: 44px; height: 5px; border-radius: 999px;
+        background: rgba(148,163,184,.45);
+        margin: -6px auto 14px;
+    }
+    [id$="-modal"] h2, [id$="-modal"] h3 { font-size: 19px !important; }
+    [id$="-modal"] button[type="submit"], [id$="-modal"] .pluggy-btn-action {
+        min-height: 54px !important;
+        font-size: 15.5px !important;
+        border-radius: 16px !important;
+        width: 100%;
+    }
+
+    /* ---------- Botões em geral ---------- */
+    main button, [id$="-modal"] button { border-radius: 14px; }
+    .pluggy-btn-action { min-height: 50px !important; font-size: 15px !important; padding-inline: 18px !important; }
+
+    /* tabelas viram rolagem horizontal contida, nunca estouram a tela */
+    main table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    main img, main canvas, main svg { max-width: 100%; }
+
+    /* login: um cartão, uma ação */
+    #auth-screen { padding: 16px !important; align-items: flex-start !important; padding-top: calc(28px + env(safe-area-inset-top, 0px)) !important; }
+    #auth-screen > div { width: 100% !important; max-width: 420px !important; border-radius: 26px !important; padding: 22px 18px !important; }
+    #btn-login-submit, #btn-register-submit { min-height: 54px !important; font-size: 15.5px !important; border-radius: 16px !important; }
+    #tab-login-btn, #tab-register-btn { min-height: 48px !important; font-size: 14px !important; }
+}
+
+/* 320px: nada pode espremer; título some antes do mês sumir */
+@media (max-width: 360px) {
+    :root { --m-pad: 12px; --m-gap: 12px; }
+    #mobile-page-title { display: none !important; }
+    #card-balance-current { font-size: 29px !important; }
+    #card-income, #card-expense, #card-paid-pct { font-size: 18px !important; }
+    #dashboard-bank-balances > * { flex-basis: 90% !important; }
+    nav.md\:hidden.fixed.bottom-0 > button span { font-size: 10.5px !important; }
+    main h1, main h2 { font-size: 20px !important; }
+}

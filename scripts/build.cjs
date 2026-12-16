@@ -47,10 +47,13 @@ function runBuild() {
         }
     }
 
+    const mobileCssPath = path.join(ROOT, 'css', 'mobile.css');
+    const mobileCss = fs.existsSync(mobileCssPath) ? fs.readFileSync(mobileCssPath, 'utf8') : '';
     const combinedCss = [
         importLines.join('\n'),
         twCss,
-        customBodyLines.join('\n')
+        customBodyLines.join('\n'),
+        mobileCss
     ].filter(Boolean).join('\n');
 
     const minCss = esbuild.transformSync(combinedCss, {
