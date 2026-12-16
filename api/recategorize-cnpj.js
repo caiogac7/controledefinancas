@@ -127,7 +127,7 @@ module.exports = async function handler(req, res) {
 
         let remainingUnresolved = 0;
         uniqueCnpjs.forEach(c => {
-            if (!cnpjCategories.has(c)) remainingUnresolved += 1;
+            if (!cnpjCategories.has(c) || cnpjCategories.get(c) === 'Outros') remainingUnresolved += 1;
         });
 
         return res.status(200).json({

@@ -416,6 +416,9 @@ test('CNPJ categorizer extrai CNPJ valido, mapeia CNAE corretamente e usa cache/
     assert.equal(mapCnaeToCategory('4771701', 'Comércio varejista de produtos farmacêuticos'), 'Saúde');
     assert.equal(mapCnaeToCategory('4731800', 'Comércio varejista de combustíveis para veículos automotores'), 'Transporte');
     assert.equal(mapCnaeToCategory('4781400', 'Comércio varejista de artigos do vestuário'), 'Vestuário');
+    // CNAE específico vence palavra enganosa no nome fantasia
+    assert.equal(mapCnaeToCategory('4771701', 'Comércio varejista de produtos farmacêuticos', 'Mercado Alimentos'), 'Saúde');
+    assert.equal(mapCnaeToCategory('4781400', 'Comércio varejista de artigos do vestuário', 'Alimentos da Moda'), 'Vestuário');
 
     const origFetch = global.fetch;
     global.fetch = async (url) => {
@@ -444,6 +447,14 @@ test('CNPJ categorizer extrai CNPJ valido, mapeia CNAE corretamente e usa cache/
             serviceKey: 'service-key'
         });
         assert.equal(map.get('00000000000191'), 'Saúde');
+
+        // maxExternalLookups=0 é respeitado (não vira o padrão)
+        const noExternal = await resolveCategoriesByCnpj(['00000000000191'], {
+            supabaseUrl: 'https://example.supabase.co',
+            serviceKey: 'service-key',
+            maxExternalLookups: 0
+        });
+        assert.equal(noExternal.size, 0);
     } finally {
         global.fetch = origFetch;
     }

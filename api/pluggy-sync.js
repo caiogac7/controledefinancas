@@ -1691,9 +1691,10 @@ async function handler(req, res) {
                 const cnpjCategories = await resolveCategoriesByCnpj(cnpjsToResolve, {
                     supabaseUrl: sanitizeEnvUrl(SUPABASE_URL),
                     serviceKey: sanitizeEnvSecret(process.env.SUPABASE_SERVICE_ROLE_KEY, ''),
+                    anonKey: sanitizeEnvSecret(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY, DEFAULT_SUPABASE_ANON),
                     authHeader: req.headers?.authorization
                 });
-                if (cnpjCategories.size > 0) {
+                {
                     allCollected.forEach(tx => {
                         if (!tx || !tx._extractedCnpj) return;
                         const resolvedCat = cnpjCategories.get(tx._extractedCnpj);
