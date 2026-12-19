@@ -768,3 +768,48 @@ test('N4 motor: fatura pelo total x pendente conforme basis, compra de cartão n
     assert.equal(byPending.months[0].result, -600);
     assert.equal(byPending.months[1].accumulatedBalance, 6000);
 });
+
+test('Parcela de janeiro com forecast de dezembro cai em janeiro; dezembro pago não reabre', () => {
+    const cfg = { closingDay: 2, dueDay: 7 };
+    // Compra 17/06, fechamento dia 2: parcela 6/12 = dezembro, 7/12 = janeiro,
+    // mesmo com billForecastDate/billId herdados da fatura de dezembro.
+    const inst6 = pluggySync.allocateTransactionToCardCycle({
+        accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', desc: 'JIM.COM',
+        amount: 118.91, rawDate: '2026-12-02', purchase_date: '2026-06-17',
+        creditCardMetadata: { installmentNumber: 6, totalInstallments: 12, purchaseDate: '2026-06-17', billForecastDate: '2026-12', billId: 'bill_dec' }
+    }, cfg);
+    const inst7 = pluggySync.allocateTransactionToCardCycle({
+        accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', desc: 'JIM.COM',
+        amount: 118.91, rawDate: '2026-12-28', purchase_date: '2026-06-17',
+        creditCardMetadata: { installmentNumber: 7, totalInstallments: 12, purchaseDate: '2026-06-17', billForecastDate: '2026-12', billId: 'bill_dec' }
+    }, cfg);
+    assert.equal(inst6.cycleMonth, '2026-12');
+    assert.equal(inst7.cycleMonth, '2027-01');
+
+    // Cenário 19/12/2026: dezembro oficial fechado R$ 3.062,01 pago;
+    // janeiro aberto bruto R$ 2.821,35, antecipado R$ 987, falta R$ 1.834,34,
+    // mesmo com total oficial parcial de R$ 2.254,35 vindo da Pluggy.
+    const txs = [
+        { id: 'jan_spot', accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', desc: 'Compras janeiro', amount: 2254.35, rawDate: '2026-12-18', purchase_date: '2026-12-18' },
+        { id: 'jan_inst', accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', desc: 'Parcelas janeiro', amount: 567.00, rawDate: '2026-12-28', purchase_date: '2026-06-17',
+          creditCardMetadata: { installmentNumber: 7, totalInstallments: 12, purchaseDate: '2026-06-17', billForecastDate: '2026-12', billId: 'bill_dec' } },
+        { id: 'dec_spot', accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', desc: 'Compras dezembro', amount: 3062.01, rawDate: '2026-11-20', purchase_date: '2026-11-20' },
+        { id: 'pay_dec', accountType: 'BANK', isCreditCardTx: false, type: 'expense', desc: 'Pagamento de fatura Cartão de crédito', amount: 3062.01, rawDate: '2026-12-03', purchase_date: '2026-12-03' },
+        { id: 'adv_jan', accountType: 'BANK', isCreditCardTx: false, type: 'expense', desc: 'Pagamento de fatura Cartão de crédito', amount: 987.00, rawDate: '2026-12-18', purchase_date: '2026-12-18' }
+    ];
+    const bills = pluggySync.calculateHomologatedCardBills(
+        txs,
+        [
+            { month: '2026-12', totalAmount: 3062.01, dueDate: '2026-12-07', billClosingDate: '2026-12-02' },
+            { month: '2027-01', totalAmount: 2254.35, dueDate: '2027-01-07', billClosingDate: '2027-01-02' }
+        ],
+        cfg,
+        { year: '2026', monthNum: 12, month: '2026-12', day: 19 }
+    );
+    assert.equal(bills.get('2026-12').total_amount, 3062.01);
+    assert.equal(bills.get('2026-12').pending_amount, 0);
+    assert.equal(bills.get('2026-12').status, 'PAID');
+    assert.equal(bills.get('2027-01').total_amount, 2821.35);
+    assert.equal(bills.get('2027-01').paid_amount, 987.00);
+    assert.equal(bills.get('2027-01').pending_amount, 1834.35);
+});
