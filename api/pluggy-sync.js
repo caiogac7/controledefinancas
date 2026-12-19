@@ -654,6 +654,35 @@ function allocateTransactionToCardCycle(tx, cardConfig = {}) {
         null
     );
 
+    // Parcela: o ciclo é determinístico pela compra + fechamento + nº da parcela.
+    // Vence billForecastDate/billId herdados da fatura anterior (ex.: parcela 7/12
+    // de compra em 17/06 com fechamento dia 2 é janeiro, mesmo com forecast de dezembro).
+    if (group === 'CARD_EXPENSE' && !isSynthetic) {
+        const meta = tx.creditCardMetadata || tx.raw_data?.creditCardMetadata || {};
+        const instMatch = String(tx.inst || '').match(/^(\d+)\s*\/\s*(\d+)$/);
+        const curInst = Number(meta.installmentNumber || tx.installment_number || (instMatch ? instMatch[1] : 0));
+        const totInst = Number(meta.totalInstallments || tx.total_installments || (instMatch ? instMatch[2] : 0));
+        const purchaseCandidate = String(meta.purchaseDate || tx.purchase_date || tx.rawPurchaseDate || '');
+        if (totInst > 1 && curInst >= 1 && /^\d{4}-\d{2}-\d{2}/.test(purchaseCandidate)) {
+            const parsedPurchase = parseDateInSaoPaulo(purchaseCandidate);
+            const firstCycle = parsedPurchase.day > closingDay
+                ? shiftMonthKey(parsedPurchase.month, 1)
+                : parsedPurchase.month;
+            const expectedCycle = shiftMonthKey(firstCycle, curInst - 1);
+            return {
+                ...tx,
+                rawMonth,
+                rawDay: dayNum,
+                tx_group: group,
+                txGroup: group,
+                cycleMonth: expectedCycle,
+                month: expectedCycle,
+                settlementPhase: 'IN_CYCLE',
+                isAlreadyCycleAllocated: true
+            };
+        }
+    }
+
     // Autoridade do emissor para compras de cartão (CARD_EXPENSE):
     // Se a transação de compra possui billForecastDate oficial do banco emissor, respeita essa competência diretamente.
     if (group === 'CARD_EXPENSE' && forecastMonth && forecastMonth.length === 7) {
@@ -1048,15 +1077,20 @@ function calculateHomologatedCardBills(allTransactions, officialBills = [], card
         // - Caso contrário (fatura atual/futura calculada pelas compras + parcelas do ciclo, ex: Nov R$ 2.929,08, Dez R$ 647,26, Jan R$ 484,40),
         //   usamos `netExpensesAfterInCycleRefunds`.
         const officialTotal = officialBill ? round2(Number(officialBill.totalAmount ?? officialBill.total_amount ?? 0)) : 0;
-        const totalAmount = officialTotal > 0 ? officialTotal : netExpensesAfterInCycleRefunds;
+        const isCycleAlreadyClosed = currentSp.month > m || (currentSp.month === m && currentSp.day > closingDay);
+        // Ciclo fechado: total oficial manda. Ciclo ainda aberto: o total oficial
+        // parcial da Pluggy pode vir menor que compras + parcelas do ciclo
+        // (ex.: janeiro R$ 2.254,35 contra bruto R$ 2.821,35); vale o maior.
+        const totalAmount = officialTotal > 0
+            ? (isCycleAlreadyClosed ? officialTotal : Math.max(officialTotal, netExpensesAfterInCycleRefunds))
+            : netExpensesAfterInCycleRefunds;
 
         // Determinação do paid_amount (Valor Abatido / Pago na Fatura):
         // - Pagamentos pós-fechamento + reembolsos pós-fechamento (ex: R$ 1.250,00 em 03/11; R$ 2.198,09 em 06/10; R$ 1.897,59 em Ago).
         // - Se o ciclo ainda estiver aberto (sem pagamento pós-fechamento) e houver antecipação no ciclo aberto, considera a antecipação.
-        const isCycleAlreadyClosed = currentSp.month > m || (currentSp.month === m && currentSp.day > closingDay);
         const rawPaidAmount = totalSettledAfterClosing > 0
             ? totalSettledAfterClosing
-            : (!isCycleAlreadyClosed && !officialBill ? advancePaymentsBeforeClosing : 0);
+            : (!isCycleAlreadyClosed ? advancePaymentsBeforeClosing : 0);
         const paidAmount = round2(Math.min(totalAmount, rawPaidAmount));
         const pendingAmount = round2(Math.max(0, totalAmount - paidAmount));
 
@@ -1688,17 +1722,25 @@ async function handler(req, res) {
                 txResults = [];
             }
 
-            // Garante associação das faturas e metadados de cartão
+            // Associa fatura somente a transações dentro da janela do ciclo dela
+            // (fechamento anterior + 1 até o fechamento). Nunca carimba a primeira
+            // fatura da lista em todas as transações: item de janeiro (compra após
+            // o fechamento de dezembro) não pode receber forecast de dezembro.
             if (isCredit && Array.isArray(creditBills) && creditBills.length > 0) {
                 creditBills.forEach(bill => {
                     if (!bill.id || !bill.dueDate) return;
                     const bMonth = String(bill.dueDate).slice(0, 7);
+                    const closeDay = Math.max(1, Math.min(31, Number(cardCycleConfig.closingDay || 2)));
+                    const windowStart = `${shiftMonthKey(bMonth, -1)}-${String(closeDay + 1).padStart(2, '0')}`;
+                    const windowEnd = `${bMonth}-${String(closeDay).padStart(2, '0')}`;
                     txResults.forEach(t => {
+                        const txDate = String(t.date || '').slice(0, 10);
+                        if (!/^\d{4}-\d{2}-\d{2}$/.test(txDate) || txDate < windowStart || txDate > windowEnd) return;
                         if (!t.creditCardMetadata) t.creditCardMetadata = {};
-                        if (!t.creditCardMetadata.billId && t.date && String(t.date).slice(0, 7) === bMonth) {
+                        if (!t.creditCardMetadata.billId) {
                             t.creditCardMetadata.billId = bill.id;
                         }
-                        if (!t.creditCardMetadata.billForecastDate && bill.dueDate) {
+                        if (!t.creditCardMetadata.billForecastDate) {
                             t.creditCardMetadata.billForecastDate = bMonth;
                         }
                     });

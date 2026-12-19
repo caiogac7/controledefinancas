@@ -1393,9 +1393,36 @@
                     curInst = parseInt(m[1], 10);
                     totInst = parseInt(m[2], 10);
                 }
-            } else if (tx.creditCardMetadata) {
-                curInst = Number(tx.creditCardMetadata.installmentNumber || 1);
-                totInst = Number(tx.creditCardMetadata.totalInstallments || 1);
+            } else if (tx.creditCardMetadata || tx.raw_data?.creditCardMetadata) {
+                const meta = tx.creditCardMetadata || tx.raw_data.creditCardMetadata;
+                curInst = Number(meta.installmentNumber || tx.installment_number || 1);
+                totInst = Number(meta.totalInstallments || tx.total_installments || 1);
+            }
+
+            // Parcela: ciclo determinístico por compra + fechamento + nº da parcela.
+            // Vence billForecastDate herdado da fatura anterior (parcela de janeiro
+            // com forecast de dezembro não pode cair em dezembro).
+            if (totInst > 1 && curInst >= 1) {
+                const purchaseYmd = parseSaoPauloYMDParts(
+                    tx.creditCardMetadata?.purchaseDate ||
+                    tx.raw_data?.creditCardMetadata?.purchaseDate ||
+                    tx.purchase_date ||
+                    tx.rawPurchaseDate
+                );
+                if (purchaseYmd) {
+                    const firstCycle = purchaseYmd.day > closingDay
+                        ? addMonthsToKey(purchaseYmd.month, 1)
+                        : purchaseYmd.month;
+                    return {
+                        cycleMonth: addMonthsToKey(firstCycle, curInst - 1),
+                        rawMonth: purchaseYmd.month,
+                        day: purchaseYmd.day,
+                        settlementPhase: 'INSTALLMENT_EXPENSE',
+                        isAlreadyCycleAllocated: true,
+                        closingDayUsed: closingDay,
+                        dueDayUsed: dueDay
+                    };
+                }
             }
 
             // Se o emissor do cartão já determinou o mês da fatura (billForecastDate), respeita a competência oficial
@@ -5968,11 +5995,13 @@ function openBankModal() {
 
             let mappedOpenPending = 0;
             const openMonths = [];
+            const baseByMonth = new Map();
             let curPaidFlag = false;
 
             for (let offset = 0; offset <= 18; offset++) {
                 const mCheck = offset === 0 ? currentSpMonth : addMonthsToKey(currentSpMonth, offset);
                 const baseEntry = computeBaseCardInvoiceEntry(b, mCheck, currentSpMonth, singleCreditCardMode);
+                baseByMonth.set(mCheck, baseEntry);
                 if (mCheck === currentSpMonth && baseEntry.status === 'PAID' && baseEntry.total > 0.01) {
                     curPaidFlag = true;
                 }
@@ -5986,9 +6015,20 @@ function openBankModal() {
 
             const unbilledDelta = Number((rawUsed - mappedOpenPending).toFixed(2));
             const dueMonthFromAcc = rawLimits.balanceDueDate ? String(rawLimits.balanceDueDate).slice(0, 7) : '';
+            const dueDayFromAcc = rawLimits.balanceDueDate ? parseInt(String(rawLimits.balanceDueDate).slice(8, 10), 10) || cfg.dueDay : cfg.dueDay;
+            // Saldo não faturado pertence ao ciclo aberto seguinte: nunca reabre
+            // fatura já paga nem fatura cujo vencimento já passou (ex.: delta de
+            // janeiro caindo em dezembro pago porque balanceDueDate era 07/12).
+            const dueMonthBase = baseByMonth.get(dueMonthFromAcc);
+            const dueMonthIsOpen = Boolean(
+                /^\d{4}-\d{2}$/.test(dueMonthFromAcc) &&
+                dueMonthFromAcc >= currentSpMonth &&
+                !(dueMonthBase && dueMonthBase.status === 'PAID' && dueMonthBase.total > 0.01) &&
+                !(dueMonthFromAcc === currentSpMonth && spDay > dueDayFromAcc)
+            );
 
             let targetOpenMonth = '';
-            if (/^\d{4}-\d{2}$/.test(dueMonthFromAcc) && dueMonthFromAcc >= currentSpMonth) {
+            if (dueMonthIsOpen) {
                 targetOpenMonth = dueMonthFromAcc;
             } else if (openMonths.length > 0) {
                 targetOpenMonth = openMonths[0];
@@ -6021,7 +6061,7 @@ function openBankModal() {
             creditBanks.forEach(b => {
                 const entry = computeBaseCardInvoiceEntry(b, mKeyRef, currentSpMonth, singleCreditCardMode);
                 const unbilledDelta = resolveCardUnbilledBalanceForMonth(b, mKeyRef, currentSpMonth, singleCreditCardMode);
-                if (unbilledDelta > 0.009) {
+                if (unbilledDelta > 0.009 && !(entry.status === 'PAID' && entry.total > 0.01)) {
                     const newTotal = Number((entry.total + unbilledDelta).toFixed(2));
                     const newPending = Number((entry.pending + unbilledDelta).toFixed(2));
                     entry.total = newTotal;
