@@ -24,6 +24,15 @@
     const fromCents = (c) => (Math.round(Number(c || 0)) || 0) / 100;
     const round2 = (n) => fromCents(toCents(n));
 
+    // Ciclo aberto: total oficial parcial pode vir menor que compras+parcelas do
+    // extrato (jan/2027: oficial 2254.35, bruto 2821.35); vale o maior.
+    // Ciclo fechado/pago: total oficial manda, nunca reabre.
+    function resolveOpenCycleBillTotal({ officialTotal = 0, advanceTotal = 0, statementGrossTotal = 0, isCycleOpen = false, isPaid = false } = {}) {
+        const official = round2(Number(officialTotal || 0) + Number(advanceTotal || 0));
+        if (!isCycleOpen || isPaid) return official;
+        return Math.max(official, round2(statementGrossTotal));
+    }
+
     function shiftMonthKey(monthKey, deltaMonths) {
         const m = String(monthKey || '').match(/^(\d{4})-(\d{2})/);
         if (!m) return '';
@@ -1452,6 +1461,7 @@
         computeMonthlyProjection,
         generateUniqueSeriesId,
         isLegacySharedSeriesId,
-        resolveInstallmentSeriesKey
+        resolveInstallmentSeriesKey,
+        resolveOpenCycleBillTotal
     };
 }));
