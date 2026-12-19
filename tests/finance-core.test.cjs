@@ -813,3 +813,24 @@ test('Parcela de janeiro com forecast de dezembro cai em janeiro; dezembro pago 
     assert.equal(bills.get('2027-01').paid_amount, 987.00);
     assert.equal(bills.get('2027-01').pending_amount, 1834.35);
 });
+
+test('Ciclo aberto: total da fatura usa maior entre oficial parcial e bruto do extrato', () => {
+    // Jan/2027 real: oficial parcial 2254.35, bruto 2821.35, pago 987.
+    // Antes o frontend somava so delta de limite (351.54) e mostrava 2605.89.
+    const total = FinanCore.resolveOpenCycleBillTotal({
+        officialTotal: 2254.35, advanceTotal: 0, statementGrossTotal: 2821.35,
+        isCycleOpen: true, isPaid: false
+    });
+    assert.equal(total, 2821.35);
+    assert.equal(Number((total - 987).toFixed(2)), 1834.35);
+    // Dezembro fechado/pago: oficial manda, bruto maior nao reabre.
+    assert.equal(FinanCore.resolveOpenCycleBillTotal({
+        officialTotal: 3062.01, advanceTotal: 0, statementGrossTotal: 3629.00,
+        isCycleOpen: false, isPaid: true
+    }), 3062.01);
+    // Oficial maior que bruto no ciclo aberto continua valendo.
+    assert.equal(FinanCore.resolveOpenCycleBillTotal({
+        officialTotal: 1004.36, advanceTotal: 0, statementGrossTotal: 900.00,
+        isCycleOpen: true, isPaid: false
+    }), 1004.36);
+});

@@ -5836,22 +5836,11 @@ function openBankModal() {
          * Prioridade 1 (Soberana): Tabela public.credit_bills (faturas oficiais consolidadas do Supabase, recompondo adiantamentos).
          * Prioridade 2: Soma direta dos lançamentos de cartão em bankStatements (para faturas em aberto ou futuras).
          */
-        function getInvoiceTotalForCardBank(b, monthKey) {
-            if (!b) return 0;
+        function getStatementGrossTotalForCardBank(b, monthKey) {
             const mKey = normalizeMonthKey(monthKey, getSaoPauloDateYYYYMMDD().slice(0, 7));
             const cfg = getCardCycleConfig(b);
             const sourceBanks = (typeof getEffectiveBanks === 'function' ? getEffectiveBanks() : banks) || [];
             const singleCreditCardMode = sourceBanks.filter(x => isCreditCardBank(x)).length === 1;
-
-            // 1. PRIORIDADE SOBERANA: Registro oficial da tabela public.credit_bills (recompondo adiantamentos)
-            const { cbRecord } = findPersistedCardBillRecord(b, mKey);
-            if (cbRecord && Number(cbRecord.total_amount ?? cbRecord.totalAmount ?? 0) > 0) {
-                const billTotal = Number(cbRecord.total_amount ?? cbRecord.totalAmount);
-                const advanceTotal = getAdvancePaymentsForCardMonth(b, mKey);
-                return Number((billTotal + advanceTotal).toFixed(2));
-            }
-
-            // 2. Faturas em aberto ou futuras: calcula a partir dos lançamentos de cartão em bankStatements
             const cardStmts = (Array.isArray(bankStatements) ? bankStatements : []).filter(s => {
                 if (!s || (!s.isCreditCardTx && s.accountType !== 'CREDIT')) return false;
                 if (!statementBelongsToCardBank(s, b, singleCreditCardMode)) return false;
@@ -5893,6 +5882,33 @@ function openBankModal() {
             return 0;
         }
 
+        function isOpenCardCycleMonth(monthKey, cfg) {
+            const todaySp = getSaoPauloDateYYYYMMDD();
+            const curMonth = todaySp.slice(0, 7);
+            const spDay = parseInt(todaySp.slice(8, 10), 10) || 1;
+            return monthKey > curMonth || (monthKey === curMonth && spDay <= Number(cfg?.closingDay || 2));
+        }
+
+        function getInvoiceTotalForCardBank(b, monthKey) {
+            if (!b) return 0;
+            const mKey = normalizeMonthKey(monthKey, getSaoPauloDateYYYYMMDD().slice(0, 7));
+            const cfg = getCardCycleConfig(b);
+            const { cbRecord } = findPersistedCardBillRecord(b, mKey);
+            if (cbRecord && Number(cbRecord.total_amount ?? cbRecord.totalAmount ?? 0) > 0) {
+                // Ciclo aberto: oficial parcial pode vir menor que o bruto do
+                // extrato (jan/2027: 2254.35 oficial x 2821.35 bruto); vale o maior.
+                // Sem isso o delta de limite soma só parte e janeiro fica abaixo.
+                return window.FinanCore.resolveOpenCycleBillTotal({
+                    officialTotal: Number(cbRecord.total_amount ?? cbRecord.totalAmount),
+                    advanceTotal: getAdvancePaymentsForCardMonth(b, mKey),
+                    statementGrossTotal: getStatementGrossTotalForCardBank(b, mKey),
+                    isCycleOpen: isOpenCardCycleMonth(mKey, cfg),
+                    isPaid: cbRecord.status === 'PAID'
+                });
+            }
+            return getStatementGrossTotalForCardBank(b, mKey);
+        }
+
         const _cardInvoiceCache = new Map();
         function invalidateCardInvoiceCache() {
             _cardInvoiceCache.clear();
@@ -5907,9 +5923,8 @@ function openBankModal() {
             // 1. PRIORIDADE SOBERANA: Registro oficial da tabela public.credit_bills (recompondo adiantamentos)
             const { cbRecord } = findPersistedCardBillRecord(b, mKeyRef);
             if (cbRecord && Number(cbRecord.total_amount ?? 0) > 0) {
-                const billTotal = Number(cbRecord.total_amount);
                 const advanceTotal = getAdvancePaymentsForCardMonth(b, mKeyRef);
-                const total = Number((billTotal + advanceTotal).toFixed(2));
+                const total = getInvoiceTotalForCardBank(b, mKeyRef);
                 const isPaidStatus = cbRecord.status === 'PAID';
                 const billPaid = Number(cbRecord.paid_amount ?? 0);
                 const paid = isPaidStatus ? total : Number((billPaid + advanceTotal).toFixed(2));
