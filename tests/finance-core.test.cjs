@@ -834,3 +834,32 @@ test('Ciclo aberto: total da fatura usa maior entre oficial parcial e bruto do e
         isCycleOpen: true, isPaid: false
     }), 1004.36);
 });
+
+test('Sintética de gap-fill que duplica parcela real gravada sai da soma da fatura', () => {
+    // Jan/2027 real: sync parcial trouxe a parcela de fev, o gap-fill gerou
+    // a de jan com descrição truncada e a real de jan já estava gravada.
+    const real = {
+        id: 1, fitid: 'pluggy_real', bankId: 'bank_pluggy_d7900258',
+        month: '2027-01', cycleMonth: '2027-01', type: 'expense',
+        desc: 'CABIDE ROSA MODA FEMIN (•••• 6240)', amount: 100,
+        purchase_date: '2026-12-09', tx_group: 'CARD_EXPENSE',
+        raw_data: { creditCardMetadata: { installmentNumber: 1, totalInstallments: 3, purchaseDate: '2026-12-09' } }
+    };
+    const synthetic = {
+        id: 'syn_x_p1', fitid: 'pluggy_syn_x_p1', bankId: 'bank_pluggy_d7900258',
+        month: '2027-01', cycleMonth: '2027-01', type: 'expense',
+        desc: 'CABIDE ROSA MODA (•••• 6240)', amount: 100, inst: '1/3',
+        purchase_date: '2026-12-09', tx_group: 'CARD_EXPENSE',
+        isSyntheticGapFill: true, installment_number: 1, total_installments: 3
+    };
+    const futureSynthetic = { ...synthetic, id: 'syn_x_p3', fitid: 'pluggy_syn_x_p3', month: '2027-03', cycleMonth: '2027-03', inst: '3/3', installment_number: 3 };
+    const deduped = FinanCore.dedupeSyntheticInstallments([real, synthetic, futureSynthetic]);
+    assert.deepEqual(deduped.map(t => t.id), [1, 'syn_x_p3']);
+
+    // No motor homologado, a duplicada não infla o total do ciclo.
+    const bills = pluggySync.calculateHomologatedCardBills([
+        { ...real, accountType: 'CREDIT', settlementPhase: 'IN_CYCLE' },
+        { ...synthetic, accountType: 'CREDIT', settlementPhase: 'IN_CYCLE' }
+    ], [], { closingDay: 2, dueDay: 7 }, { month: '2026-12', day: 24 });
+    assert.equal(bills.get('2027-01').total_amount, 100);
+});

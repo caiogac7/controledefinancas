@@ -1,6 +1,7 @@
 const { applySecureCors, verifyPluggyItemOwnership, getRequestId, logServerError, logServerWarn, sendGenericError } = require('./_security');
 const { extractCnpjFromPluggyTx, resolveCategoriesByCnpjDetailed } = require('./_cnpj-categorizer');
 const { strongDescriptionCategory, isExplicitMarketplaceDesc, resolveCategory, isManualCategorySource } = require('./_categorization');
+const FinanCore = require('../js/finance-core.js');
 const DEFAULT_SUPABASE_URL = 'https://ncpdgcxoziekwuralwzx.supabase.co';
 const DEFAULT_SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcGRnY3hvemlla3d1cmFsd3p4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwNzIzODAsImV4cCI6MjEwODY0ODM4MH0.sQ2fzs3rRbwVKjHrwa6wAP5mAugKtPIbOeSzbSpxD1Y';
 
@@ -999,8 +1000,13 @@ function calculateHomologatedCardBills(allTransactions, officialBills = [], card
     const closingDay = Math.max(1, Math.min(31, Number(cardConfig?.closingDay || 2)));
     const dueDay = Math.max(1, Math.min(31, Number(cardConfig?.dueDay || 7)));
 
-    const allocatedTxs = (Array.isArray(allTransactions) ? allTransactions : []).map(tx =>
-        tx.cycleMonth && tx.settlementPhase ? tx : allocateTransactionToCardCycle(tx, { closingDay, dueDay })
+    // Sintética que duplica parcela real já gravada não entra no total:
+    // sync parcial traz parcela futura, o gap-fill gera as anteriores e a
+    // real anterior já está em bank_statements (jan/2027: +R$ 714,80).
+    const allocatedTxs = FinanCore.dedupeSyntheticInstallments(
+        (Array.isArray(allTransactions) ? allTransactions : []).map(tx =>
+            tx.cycleMonth && tx.settlementPhase ? tx : allocateTransactionToCardCycle(tx, { closingDay, dueDay })
+        )
     );
 
     const monthsSet = new Set();
@@ -2035,6 +2041,17 @@ async function handler(req, res) {
                 tx.category_source = 'manual';
             }
         });
+
+        // Sintética fresca que duplica parcela real já gravada sai da
+        // resposta: sem isso o frontend mescla as duas e a fatura infla.
+        if (existingStoredStatements.length > 0) {
+            const storedReals = existingStoredStatements.filter(row => row && !isSyntheticStatementRow(row));
+            const dedupedCardTxs = FinanCore.dedupeSyntheticInstallments([
+                ...cardStatementTransactions,
+                ...storedReals
+            ]).filter(tx => cardStatementTransactions.includes(tx));
+            cardStatementTransactions.splice(0, cardStatementTransactions.length, ...dedupedCardTxs);
+        }
 
         // N3: sintética legada persistida é apagada quando a parcela real
         // correspondente já existe (fresca ou gravada). As demais ficam

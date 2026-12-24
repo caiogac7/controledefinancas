@@ -128,6 +128,54 @@
             String(t.id || '').startsWith('syn_') || String(t.fitid || '').startsWith('pluggy_syn_')));
     }
 
+    // Sintética de gap-fill duplica a parcela real já gravada quando o sync
+    // parcial só traz uma parcela futura da série e o preenchimento gera as
+    // anteriores. Identidade: banco + ciclo + valor (±1 centavo) + nº/total
+    // da parcela + data da compra; descrição pode vir truncada num dos lados.
+    function installmentIdentityParts(t) {
+        const meta = t?.creditCardMetadata || t?.raw_data?.creditCardMetadata || {};
+        const instMatch = String(t?.inst || t?.installment || '').match(/^(\d+)\s*\/\s*(\d+)$/);
+        const cur = Number(t?.installment_number ?? t?.installmentNumber ?? meta.installmentNumber ?? (instMatch ? instMatch[1] : 0)) || 0;
+        const tot = Number(t?.total_installments ?? t?.totalInstallments ?? meta.totalInstallments ?? (instMatch ? instMatch[2] : 0)) || 0;
+        const purchase = String(t?.purchase_date || t?.rawPurchaseDate || meta.purchaseDate || '').slice(0, 10);
+        const desc = String(t?.desc || t?.description || t?.raw_description || '')
+            .toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/\(••••\s*\d+\)/g, '').replace(/[^A-Z0-9]/g, '');
+        return {
+            bank: String(t?.bankId || t?.bank_id || t?.accountId || ''),
+            month: String(t?.cycleMonth || t?.cycle_month || t?.month || '').slice(0, 7),
+            cents: Math.abs(toCents(t?.amount || 0)),
+            cur, tot, purchase, desc
+        };
+    }
+
+    function isSyntheticDuplicateOfReal(synthetic, real) {
+        if (!synthetic || !real || isSyntheticTx(real)) return false;
+        const a = installmentIdentityParts(synthetic);
+        const b = installmentIdentityParts(real);
+        if (!a.month || a.month !== b.month) return false;
+        if (a.bank && b.bank && a.bank !== b.bank &&
+            !a.bank.includes(b.bank.slice(-8)) && !b.bank.includes(a.bank.slice(-8))) return false;
+        if (Math.abs(a.cents - b.cents) > 1) return false;
+        if (a.cur && b.cur && a.cur !== b.cur) return false;
+        if (a.tot && b.tot && a.tot !== b.tot) return false;
+        if (a.purchase && b.purchase && a.purchase !== b.purchase) return false;
+        const descMatch = a.desc && b.desc &&
+            (a.desc === b.desc || a.desc.startsWith(b.desc) || b.desc.startsWith(a.desc));
+        // Com compra + parcela dos dois lados, a identidade já fecha;
+        // sem eles, exige descrição compatível e valor exato.
+        if (a.purchase && b.purchase && a.cur && b.cur) return descMatch || a.cents === b.cents;
+        return Boolean(descMatch && a.cents === b.cents && a.cur && b.cur);
+    }
+
+    function dedupeSyntheticInstallments(list) {
+        const items = Array.isArray(list) ? list : [];
+        const reals = items.filter(t => t && !isSyntheticTx(t));
+        if (!reals.length) return items.slice();
+        return items.filter(t => !t || !isSyntheticTx(t) ||
+            !reals.some(real => isSyntheticDuplicateOfReal(t, real)));
+    }
+
     function isBalanceControlTx(t) {
         return Boolean(t && (t.isInitialBalance || t.isBalanceAdjustment ||
             t.cat === 'Saldo Inicial' || t.cat === 'Ajuste de Saldo' ||
@@ -1456,6 +1504,8 @@
         isConsolidatedBillTx,
         getConsolidatedBillAmounts,
         isSyntheticTx,
+        isSyntheticDuplicateOfReal,
+        dedupeSyntheticInstallments,
         normalizeScheduledEvent,
         expandScheduledEvents,
         computeMonthlyProjection,

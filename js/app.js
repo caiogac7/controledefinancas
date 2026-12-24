@@ -5861,7 +5861,8 @@ function openBankModal() {
             if (cardStmts.length > 0) {
                 let expenses = 0;
                 let refunds = 0;
-                cardStmts.forEach(s => {
+                // Sintética que duplica parcela real já gravada não soma de novo.
+                window.FinanCore.dedupeSyntheticInstallments(cardStmts).forEach(s => {
                     const amt = Math.abs(Number(s.amount || 0));
                     if (s.type === 'expense' || s.tx_group === 'CARD_EXPENSE') {
                         expenses += amt;
@@ -7227,6 +7228,9 @@ function openBankModal() {
                         addedStmtCount++;
                     }
                 });
+
+                // Sintética do sync que duplica parcela real já carregada não fica no extrato.
+                bankStatements = window.FinanCore.dedupeSyntheticInstallments(bankStatements);
 
                 // A.2 Mescla faturas mensais em creditBills por (cartão, mês), preservando meses futuros em sync parcial
                 if (!Array.isArray(creditBills)) creditBills = [];
