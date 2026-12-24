@@ -130,8 +130,9 @@
 
     // Sintética de gap-fill duplica a parcela real já gravada quando o sync
     // parcial só traz uma parcela futura da série e o preenchimento gera as
-    // anteriores. Identidade: banco + ciclo + valor (±1 centavo) + nº/total
-    // da parcela + data da compra; descrição pode vir truncada num dos lados.
+    // anteriores. Identidade: banco + ciclo + valor (±1 centavo; 2 centavos
+    // só com identidade forte completa) + nº/total da parcela + data da
+    // compra; descrição pode vir truncada num dos lados.
     function installmentIdentityParts(t) {
         const meta = t?.creditCardMetadata || t?.raw_data?.creditCardMetadata || {};
         const instMatch = String(t?.inst || t?.installment || '').match(/^(\d+)\s*\/\s*(\d+)$/);
@@ -156,12 +157,21 @@
         if (!a.month || a.month !== b.month) return false;
         if (a.bank && b.bank && a.bank !== b.bank &&
             !a.bank.includes(b.bank.slice(-8)) && !b.bank.includes(a.bank.slice(-8))) return false;
-        if (Math.abs(a.cents - b.cents) > 1) return false;
+        const centsDiff = Math.abs(a.cents - b.cents);
+        if (centsDiff > 2) return false;
         if (a.cur && b.cur && a.cur !== b.cur) return false;
         if (a.tot && b.tot && a.tot !== b.tot) return false;
         if (a.purchase && b.purchase && a.purchase !== b.purchase) return false;
         const descMatch = a.desc && b.desc &&
             (a.desc === b.desc || a.desc.startsWith(b.desc) || b.desc.startsWith(a.desc));
+        // Arredondamento de parcela pode gerar 2 centavos (ex.: sintética
+        // R$ 19,98 contra real R$ 20,00). Só descarta com identidade forte
+        // completa: banco, compra, parcela e descrição compatível.
+        if (centsDiff === 2) {
+            return Boolean(a.bank && b.bank && a.purchase && b.purchase &&
+                a.purchase === b.purchase && a.cur && b.cur && a.cur === b.cur &&
+                (!a.tot || !b.tot || a.tot === b.tot) && descMatch);
+        }
         // Com compra + parcela dos dois lados, a identidade já fecha;
         // sem eles, exige descrição compatível e valor exato.
         if (a.purchase && b.purchase && a.cur && b.cur) return descMatch || a.cents === b.cents;
