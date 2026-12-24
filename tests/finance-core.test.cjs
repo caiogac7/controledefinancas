@@ -863,3 +863,33 @@ test('Sintética de gap-fill que duplica parcela real gravada sai da soma da fat
     ], [], { closingDay: 2, dueDay: 7 }, { month: '2026-12', day: 24 });
     assert.equal(bills.get('2027-01').total_amount, 100);
 });
+
+test('Sintética com 2 centavos de diferença só sai com identidade forte completa', () => {
+    // Resíduo real de jan/2027: sintética truncada R$ 19,98 contra real
+    // R$ 20,00, mesmo banco/ciclo/compra/parcela e descrição por prefixo.
+    const real = {
+        id: 2, fitid: 'pluggy_real_ml', bankId: 'bank_pluggy_d7900258',
+        month: '2027-01', cycleMonth: '2027-01', type: 'expense',
+        desc: 'MERCADOLIVRE*MERCADOLI (•••• 0845)', amount: 20,
+        purchase_date: '2026-11-15', tx_group: 'CARD_EXPENSE',
+        raw_data: { creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, purchaseDate: '2026-11-15' } }
+    };
+    const synthetic = {
+        id: 'syn_ml_p2', fitid: 'pluggy_syn_ml_p2', bankId: 'bank_pluggy_d7900258',
+        month: '2027-01', cycleMonth: '2027-01', type: 'expense',
+        desc: 'MERCADOLIVRE*MERC (•••• 0845)', amount: 19.98, inst: '2/3',
+        purchase_date: '2026-11-15', tx_group: 'CARD_EXPENSE',
+        isSyntheticGapFill: true, installment_number: 2, total_installments: 3
+    };
+    assert.deepEqual(
+        FinanCore.dedupeSyntheticInstallments([real, synthetic]).map(t => t.id), [2]);
+
+    // Controles negativos: 3 centavos, sem data de compra e compra diferente
+    // mantêm a sintética como previsão.
+    const threeCents = { ...synthetic, id: 'syn_ml_3c', amount: 19.97 };
+    const noPurchase = { ...synthetic, id: 'syn_ml_sem_compra', purchase_date: '' };
+    const otherPurchase = { ...synthetic, id: 'syn_ml_outra_compra', purchase_date: '2026-11-16' };
+    assert.deepEqual(
+        FinanCore.dedupeSyntheticInstallments([real, threeCents, noPurchase, otherPurchase]).map(t => t.id),
+        [2, 'syn_ml_3c', 'syn_ml_sem_compra', 'syn_ml_outra_compra']);
+});
