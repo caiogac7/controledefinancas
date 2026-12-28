@@ -333,6 +333,7 @@
         let modalTxType = 'expense';
         let calcExpression = '';
         let pendingScopedOperation = null;
+        let editingTxOriginalMonth = ''; // mês da ocorrência aberta na edição (id pode repetir entre meses)
         let ofxStagingItems = [];
         let ofxStagingBalance = null; // { amount: Number, month: 'YYYY-MM', day: Number, source: 'LEDGERBAL' | 'AVAILBAL' }
         let pluggyItems = [];       // Conexões Open Finance (Pluggy) salvas em settings_json
@@ -7905,7 +7906,25 @@ function openBankModal() {
         function populateMonthSelect() {
             const sel = document.getElementById('tx-month');
             if (!sel) return;
+            const prevValue = sel.value;
             sel.innerHTML = MONTHS.map(m => `<option value="${escapeHtml(m.key)}">${escapeHtml(m.label)}</option>`).join('');
+            // Reconstruir as opções reseta o select para a primeira; restaura a
+            // seleção anterior para nunca cair em silêncio no primeiro mês.
+            if (prevValue && MONTHS.some(m => m.key === prevValue)) sel.value = prevValue;
+        }
+
+        // Seta um select garantindo a opção: se o valor gravado não estiver nas
+        // opções, inclui e seleciona (nunca cai na primeira opção em silêncio).
+        function setSelectValueEnsuringOption(sel, value, label) {
+            if (!sel || value === undefined || value === null || value === '') return;
+            sel.value = value;
+            if (sel.value !== String(value)) {
+                const opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = label || value;
+                sel.appendChild(opt);
+                sel.value = value;
+            }
         }
 
         function populateInstallmentDropdowns() {
@@ -14990,6 +15009,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         }
 
         function openTransactionModal() {
+            editingTxOriginalMonth = '';
             txModalReconciledFitid = null;
             populateBankSelectors();
             populateCardSelectors();
@@ -15020,10 +15040,15 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         }
 
         function openEditTransaction(id) {
-            const tx = transactions.find(t => Number(t.id) === Number(id));
+            // Id pode repetir entre meses: abre a ocorrência do mês que está na tela.
+            const activeMonthKey = MONTHS[currentMonthIndex]?.key || '';
+            const tx = window.FinanCore.resolveTransactionForEdit(transactions, id, activeMonthKey);
             if (!tx) return;
+            const txMonthKey = window.FinanCore.normalizeTxMonthKey(tx.month) || activeMonthKey;
+            editingTxOriginalMonth = txMonthKey;
             txModalReconciledFitid = tx.reconciledWithStatement ? (String(tx.reconciledFitid || tx.fitid || '') || null) : null;
-            ensureMonthExists(tx.month);
+            ensureMonthExists(txMonthKey, true);
+            MONTHS = window.FinanCore.ensureMonthOption(MONTHS, txMonthKey);
             populateMonthSelect();
             populateBankSelectors();
             populateCardSelectors();
@@ -15033,29 +15058,23 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
             document.getElementById('tx-id').value = tx.id;
             document.getElementById('tx-desc').value = getBaseDescription(tx.desc);
             document.getElementById('tx-amount').value = tx.amount;
-            document.getElementById('tx-bank').value = tx.bankId || (banks[0]?.id || 'bank_geral');
-            document.getElementById('tx-card').value = tx.cardId || '';
-            const monthSelEl = document.getElementById('tx-month');
-            if (monthSelEl) {
-                monthSelEl.value = tx.month;
-                if (monthSelEl.value !== tx.month && tx.month) {
-                    const opt = document.createElement('option');
-                    opt.value = tx.month;
-                    opt.textContent = tx.month;
-                    monthSelEl.appendChild(opt);
-                    monthSelEl.value = tx.month;
-                }
-            }
+            setSelectValueEnsuringOption(document.getElementById('tx-bank'), tx.bankId || (banks[0]?.id || 'bank_geral'));
+            setSelectValueEnsuringOption(document.getElementById('tx-card'), tx.cardId || '');
+            setSelectValueEnsuringOption(
+                document.getElementById('tx-month'),
+                txMonthKey,
+                window.FinanCore.formatTxMonthLabel(txMonthKey)
+            );
             document.getElementById('tx-day').value = tx.day;
-            if (!categories.includes(tx.cat)) {
+            if (tx.cat && !categories.includes(tx.cat)) {
                 categories.push(tx.cat);
                 renderCategorySelects();
             }
-            document.getElementById('tx-cat').value = tx.cat || 'Compras';
+            setSelectValueEnsuringOption(document.getElementById('tx-cat'), tx.cat || 'Compras');
             document.getElementById('tx-paid').checked = Boolean(tx.paid);
             const paidDateEl = document.getElementById('tx-paid-date');
             if (paidDateEl) {
-                paidDateEl.value = tx.paidAt || `${tx.month}-${String(tx.day || 7).padStart(2, '0')}`;
+                paidDateEl.value = tx.paidAt || `${txMonthKey}-${String(tx.day || 7).padStart(2, '0')}`;
             }
             document.getElementById('tx-auto-project').checked = true;
             document.getElementById('btn-delete-tx').classList.remove('hidden');
@@ -15104,7 +15123,11 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
 
             const payload = {
                 id: existingId ? Number(existingId) : Date.now(),
-                month: document.getElementById('tx-month').value,
+                // Campo mês vazio/inválido numa edição mantém o mês original:
+                // nunca move o lançamento para a primeira opção nem faz sumir.
+                month: existingId
+                    ? window.FinanCore.resolveSaveMonth(document.getElementById('tx-month').value, editingTxOriginalMonth)
+                    : (window.FinanCore.normalizeTxMonthKey(document.getElementById('tx-month').value) || MONTHS[currentMonthIndex]?.key || ''),
                 day: Number(document.getElementById('tx-day').value) || 1,
                 type: modalTxType,
                 desc: cleanBaseDesc,
@@ -15144,7 +15167,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 return;
             }
 
-            const origTx = transactions.find(t => Number(t.id) === Number(existingId));
+            const origTx = window.FinanCore.resolveTransactionForEdit(transactions, existingId, editingTxOriginalMonth);
             if (!origTx) return;
 
             const siblings = findRelatedSeries(origTx);
@@ -15155,7 +15178,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                 openScopeModal();
             } else {
                 const origKey = normalizeSeriesName(origTx.desc);
-                const idx = transactions.findIndex(t => Number(t.id) === Number(existingId));
+                const idx = transactions.indexOf(origTx);
                 if (idx !== -1) {
                     const willBeReconciled = Boolean(txModalReconciledFitid || origTx.reconciledWithStatement);
                     payload.reconciledFitid = txModalReconciledFitid || origTx.reconciledFitid || undefined;
@@ -15187,7 +15210,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
         async function handleDeleteFromModal() {
             const existingId = document.getElementById('tx-id').value;
             if (!existingId) return;
-            const origTx = transactions.find(t => Number(t.id) === Number(existingId));
+            const origTx = window.FinanCore.resolveTransactionForEdit(transactions, existingId, editingTxOriginalMonth);
             if (!origTx) return;
 
             const btnDel = document.getElementById('btn-delete-tx');
@@ -15211,7 +15234,7 @@ ${topExpensesText}` : `Auditoria do mês ${targetMonthLabel}`;
                     if (origTx.fitid) {
                         bankStatements = bankStatements.filter(s => String(s.fitid) !== String(origTx.fitid));
                     }
-                    transactions = transactions.filter(t => Number(t.id) !== deletedId);
+                    transactions = transactions.filter(t => t !== origTx);
                     closeTransactionModal();
                     syncMonthsFromTransactions();
                     renderAll();

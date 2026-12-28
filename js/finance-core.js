@@ -1488,8 +1488,80 @@
         return `legacy:${typeKey}|${cleanDesc}|tot:${tot}|bank:${bankKey}|amt:${amtBucket}`;
     }
 
+    // Edição de lançamento: o mês gravado pode vir em formatos legados
+    // ('2027-2', '02/2027', 'Fev 2027', data ISO). Normaliza para YYYY-MM ou ''.
+    const MONTH_NAMES_SHORT_CORE = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    function normalizeTxMonthKey(rawMonth) {
+        const s = String(rawMonth ?? '').trim();
+        if (!s) return '';
+        let m = s.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?/);
+        if (m) {
+            const mm = Number(m[2]);
+            if (mm >= 1 && mm <= 12) return `${m[1]}-${String(mm).padStart(2, '0')}`;
+            return '';
+        }
+        m = s.match(/^(\d{1,2})\/(\d{4})$/);
+        if (m) {
+            const mm = Number(m[1]);
+            if (mm >= 1 && mm <= 12) return `${m[2]}-${String(mm).padStart(2, '0')}`;
+            return '';
+        }
+        m = s.match(/^([A-Za-zçÇ]{3})\s+(\d{4})$/);
+        if (m) {
+            const idx = MONTH_NAMES_SHORT_CORE.findIndex(n => n.toLowerCase() === m[1].toLowerCase());
+            if (idx !== -1) return `${m[2]}-${String(idx + 1).padStart(2, '0')}`;
+        }
+        return '';
+    }
+
+    function formatTxMonthLabel(monthKey) {
+        const key = normalizeTxMonthKey(monthKey);
+        if (!key) return String(monthKey || '');
+        const [y, mm] = key.split('-').map(Number);
+        return `${MONTH_NAMES_SHORT_CORE[mm - 1]} ${y}`;
+    }
+
+    // Garante que o mês do lançamento exista nas opções do select, ordenado.
+    // Nunca deixa o formulário cair na primeira opção por falta do mês real.
+    function ensureMonthOption(months, monthKey) {
+        const key = normalizeTxMonthKey(monthKey);
+        const list = (Array.isArray(months) ? months : [])
+            .filter(m => m && normalizeTxMonthKey(m.key))
+            .map(m => ({ key: normalizeTxMonthKey(m.key), label: m.label || formatTxMonthLabel(m.key) }));
+        if (key && !list.some(m => m.key === key)) {
+            list.push({ key, label: formatTxMonthLabel(key) });
+            list.sort((a, b) => a.key.localeCompare(b.key));
+        }
+        return list;
+    }
+
+    // Localiza a ocorrência clicada: id pode repetir entre meses (séries
+    // legadas/geradas); prefere a do mês ativo e, no salvar, a do mês original.
+    function resolveTransactionForEdit(transactions, id, preferredMonth) {
+        const list = Array.isArray(transactions) ? transactions : [];
+        const matches = list.filter(t => t && Number(t.id) === Number(id));
+        if (matches.length === 0) return null;
+        const pref = normalizeTxMonthKey(preferredMonth);
+        if (pref) {
+            const exact = matches.find(t => normalizeTxMonthKey(t.month) === pref);
+            if (exact) return exact;
+        }
+        return matches[0];
+    }
+
+    // Mês ao salvar: vale o escolhido no formulário se válido; se o campo
+    // vier vazio/inválido, mantém o mês original (nunca move nem some).
+    function resolveSaveMonth(formMonth, originalMonth) {
+        return normalizeTxMonthKey(formMonth) || normalizeTxMonthKey(originalMonth) || '';
+    }
+
     return {
         round2,
+        normalizeTxMonthKey,
+        formatTxMonthLabel,
+        ensureMonthOption,
+        resolveTransactionForEdit,
+        resolveSaveMonth,
         normalizeCategoryLabel,
         maskSensitiveLabel,
         classifyTransactionVisualKind,
