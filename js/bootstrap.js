@@ -64,7 +64,7 @@
     }
 
     // 2. Limpeza proativa de caches legados de faturas no localStorage que causavam persistência de valores antigos
-    const APP_CACHE_VERSION = '20261228_adiantamento_mp';
+    const APP_CACHE_VERSION = '20261228_adiantamento_tela';
     try {
         const lastAppVer = localStorage.getItem('finan_app_version');
         if (lastAppVer !== APP_CACHE_VERSION) {

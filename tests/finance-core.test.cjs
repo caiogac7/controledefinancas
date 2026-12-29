@@ -937,3 +937,42 @@ test('Sintética só futura não reabre dezembro pago nem infla janeiro e fevere
     assert.equal(bills.get('2027-01').total_amount, 100);
     assert.equal(bills.get('2027-02').total_amount, 100);
 });
+
+test('Ciclo aberto: adiantamento nao soma no total, entra no pago', () => {
+    // Jan/2027 real apos sync: credit_bills total liquido antigo 2627.15,
+    // bruto extrato 4011.06, adiantado banco 1427, espelho 1227.
+    const total = FinanCore.resolveOpenCycleBillTotal({
+        officialTotal: 2627.15, advanceTotal: 1427, statementGrossTotal: 4011.06,
+        isCycleOpen: true, isPaid: false
+    });
+    assert.equal(total, 4011.06);
+    assert.equal(Number((total - 1427).toFixed(2)), 2584.06);
+    // Com credit_bills ja bruto, total nao infla de novo.
+    assert.equal(FinanCore.resolveOpenCycleBillTotal({
+        officialTotal: 4011.06, advanceTotal: 1427, statementGrossTotal: 4011.06,
+        isCycleOpen: true, isPaid: false
+    }), 4011.06);
+});
+
+test('Sintetica duplicada com purchaseDate UTC x local sai da soma', () => {
+    // MERCADOLIVRE 7.07 e 20.17 de jan/2027 duplicados como sintetica:
+    // real purchase_date local 2026-08-25, meta/sintetica UTC 2026-08-26.
+    const real = {
+        id: 1, fitid: 'pluggy_real707', bankId: 'bank_pluggy_d7900258',
+        month: '2027-01', cycleMonth: '2027-01', type: 'expense',
+        desc: 'MERCADOLIVRE*MERC (•••• 0845)', amount: 7.07,
+        purchase_date: '2026-08-25 21:44:55-03', tx_group: 'CARD_EXPENSE',
+        raw_data: { creditCardMetadata: { installmentNumber: 5, totalInstallments: 12, purchaseDate: '2026-08-26T00:44:55.000Z' } }
+    };
+    const synthetic = {
+        id: 'syn_x_p5', fitid: 'pluggy_syn_x_p5', bankId: 'bank_pluggy_d7900258',
+        month: '2027-01', cycleMonth: '2027-01', type: 'expense',
+        desc: 'MERCADOLIVRE*MERC (•••• 0845)', amount: 7.07,
+        purchase_date: '2026-08-26T00:44:55.000Z', tx_group: 'CARD_EXPENSE',
+        isSyntheticGapFill: true,
+        creditCardMetadata: { installmentNumber: 5, totalInstallments: 12, purchaseDate: '2026-08-26T00:44:55.000Z' }
+    };
+    const kept = FinanCore.dedupeSyntheticInstallments([real, synthetic]);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].fitid, 'pluggy_real707');
+});

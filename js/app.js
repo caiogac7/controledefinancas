@@ -5829,19 +5829,36 @@ function openBankModal() {
         function getAdvancePaymentsForCardMonth(b, monthKey) {
             if (!b) return 0;
             const mKey = normalizeMonthKey(monthKey, getSaoPauloDateYYYYMMDD().slice(0, 7));
+            const cfg = getCardCycleConfig(b);
             const sourceBanks = (typeof getEffectiveBanks === 'function' ? getEffectiveBanks() : banks) || [];
             const singleCreditCardMode = sourceBanks.filter(x => isCreditCardBank(x)).length === 1;
-
-            const advances = (Array.isArray(bankStatements) ? bankStatements : []).filter(s => {
-                if (!s) return false;
-                const sMonth = s.billForecastDate || s.bill_forecast_date || s.month || s.cycleMonth;
-                if (sMonth !== mKey) return false;
-                if (!statementBelongsToCardBank(s, b, singleCreditCardMode)) return false;
-                return Boolean(s.isAdvancePayment || s.is_advance_payment);
+            let bankAdvance = 0;
+            let mirrorAdvance = 0;
+            (Array.isArray(bankStatements) ? bankStatements : []).forEach(s => {
+                if (!s) return;
+                const amt = Math.abs(Number(s.amount || 0));
+                if (!amt) return;
+                if (isPrimaryBankBillPayment(s) && doesPaymentBelongToCard(s, b)) {
+                    const alloc = allocateTransactionToCardCycle(s, cfg);
+                    if (alloc.cycleMonth === mKey && alloc.settlementPhase === 'ADVANCE_BEFORE_CLOSING') {
+                        bankAdvance += amt;
+                    }
+                    return;
+                }
+                if (s.type !== 'expense' && (s.isCreditCardTx || s.accountType === 'CREDIT') &&
+                    statementBelongsToCardBank(s, b, singleCreditCardMode)) {
+                    const cls = classifyTransaction5Dimensions({ ...s, isCreditCardTx: true, accountType: 'CREDIT' });
+                    if (cls.tx_group !== 'BILL_PAYMENT') return;
+                    const alloc = allocateTransactionToCardCycle({ ...s, tx_group: cls.tx_group, paymentSource: cls.paymentSource }, cfg);
+                    if (alloc.cycleMonth === mKey &&
+                        (alloc.settlementPhase === 'ADVANCE_BEFORE_CLOSING' || alloc.settlementPhase === 'CREDIT_PAYMENT_MIRROR')) {
+                        mirrorAdvance += amt;
+                    }
+                }
             });
-
-            const sum = advances.reduce((acc, s) => acc + Number(s.amount || 0), 0);
-            return Number(sum.toFixed(2));
+            // Origem bancaria e espelho sao o mesmo dinheiro: vale a maior
+            // fonte (jan/2027: banco 1427, espelho 1227, adiantado 1427).
+            return Number(Math.max(bankAdvance, mirrorAdvance).toFixed(2));
         }
 
         /**
@@ -5864,8 +5881,13 @@ function openBankModal() {
                     : (s.tx_group ? { tx_group: s.tx_group } : classifyTransaction5Dimensions({ ...s, isCreditCardTx: true, accountType: 'CREDIT' }));
                 if (cls.tx_group === 'BILL_PAYMENT') return false;
 
-                if (cls.tx_group === 'CARD_EXPENSE' && (s.billForecastDate || s.bill_forecast_date)) {
-                    return String(s.billForecastDate || s.bill_forecast_date).slice(0, 7) === mKey;
+                const forecastDate = s.billForecastDate || s.bill_forecast_date ||
+                    s.raw_data?.creditCardMetadata?.billForecastDate || s.creditCardMetadata?.billForecastDate;
+                if (cls.tx_group === 'CARD_EXPENSE' && forecastDate) {
+                    const fMonth = String(forecastDate).slice(0, 7);
+                    if (fMonth === mKey) return true;
+                    if (fMonth < addMonthsToKey(mKey, -1)) return false;
+                    return allocateTransactionToCardCycle({ ...s, tx_group: cls.tx_group }, cfg).cycleMonth === mKey;
                 }
                 const alloc = allocateTransactionToCardCycle({ ...s, tx_group: cls.tx_group }, cfg);
                 return alloc.cycleMonth === mKey;
@@ -5941,7 +5963,7 @@ function openBankModal() {
                 const total = getInvoiceTotalForCardBank(b, mKeyRef);
                 const isPaidStatus = cbRecord.status === 'PAID';
                 const billPaid = Number(cbRecord.paid_amount ?? 0);
-                const paid = isPaidStatus ? total : Number((billPaid + advanceTotal).toFixed(2));
+                const paid = isPaidStatus ? total : Math.min(total, Math.max(billPaid, advanceTotal));
                 const pending = isPaidStatus ? 0 : Math.max(0, Number((total - paid).toFixed(2)));
                 const status = isPaidStatus || pending <= 0.009 ? 'PAID' : (cbRecord.status || 'OPEN');
                 const dueDay = Number(cbRecord.due_day || (cbRecord.dueDate ? Number(cbRecord.dueDate.split('-')[2]) : cfg.dueDay));
@@ -6156,6 +6178,8 @@ function openBankModal() {
                             grossExpenses: 0,
                             inCycleRefunds: 0,
                             advancePayments: 0,
+                            advanceBankPayments: 0,
+                            advanceMirrorPayments: 0,
                             postClosingPayments: 0,
                             postClosingCreditMirrors: 0,
                             postClosingRefunds: 0
@@ -6170,14 +6194,21 @@ function openBankModal() {
                         ? classifyTransaction5Dimensions({ ...s, isCreditCardTx: true, accountType: 'CREDIT' })
                         : (s.tx_group ? { tx_group: s.tx_group, paymentSource: s.paymentSource || null } : classifyTransaction5Dimensions({ ...s, isCreditCardTx: true, accountType: 'CREDIT' }));
                     const alloc = allocateTransactionToCardCycle({ ...s, tx_group: cls.tx_group, paymentSource: cls.paymentSource }, cfg);
+                    const forecastMonth = String(s.billForecastDate || s.bill_forecast_date ||
+                        s.raw_data?.creditCardMetadata?.billForecastDate || '').slice(0, 7);
+                    // Parcela com forecast herdado de fatura antiga (JIM.COM
+                    // 43.09 forecast 2026-07) nao entra no bruto do ciclo.
+                    const prevCycleMonth = addMonthsToKey(alloc.cycleMonth, -1);
+                    if (cls.tx_group === 'CARD_EXPENSE' && forecastMonth && forecastMonth < prevCycleMonth) return;
                     const bucket = ensureCycle(alloc.cycleMonth);
                     const amt = Math.abs(Number(s.amount || 0));
 
                     if (cls.tx_group === 'CARD_EXPENSE') {
                         bucket.grossExpenses += amt;
                     } else if (cls.tx_group === 'BILL_PAYMENT') {
-                        if (alloc.settlementPhase === 'ADVANCE_BEFORE_CLOSING') {
-                            bucket.advancePayments += amt;
+                        if (alloc.settlementPhase === 'ADVANCE_BEFORE_CLOSING' ||
+                            alloc.settlementPhase === 'CREDIT_PAYMENT_MIRROR') {
+                            bucket.advanceMirrorPayments += amt;
                         } else {
                             bucket.postClosingCreditMirrors += amt;
                         }
@@ -6205,7 +6236,7 @@ function openBankModal() {
                     if (alloc.settlementPhase === 'POST_CLOSING_PAYMENT') {
                         bucket.postClosingPayments += amt;
                     } else if (alloc.settlementPhase === 'ADVANCE_BEFORE_CLOSING') {
-                        bucket.advancePayments += amt;
+                        bucket.advanceBankPayments += amt;
                     }
                 });
 
@@ -6227,14 +6258,15 @@ function openBankModal() {
                         Number(existingCb.total_amount || 0) > 0 &&
                         (existingCb.status === 'PAID' || isPastMonth)
                     );
-                    const calculatedTotal = Number(Math.max(0, bData.grossExpenses - bData.inCycleRefunds - bData.advancePayments).toFixed(2));
+                    bData.advancePayments = Math.max(bData.advanceBankPayments || 0, bData.advanceMirrorPayments || 0);
+                    const calculatedTotal = Number(Math.max(0, bData.grossExpenses - bData.inCycleRefunds).toFixed(2));
                     const totalAmt = preserveClosedBill ? Number(existingCb.total_amount) : calculatedTotal;
                     if (totalAmt <= 0.009) return;
 
                     const settledPays = bData.postClosingPayments > 0 ? bData.postClosingPayments : bData.postClosingCreditMirrors;
                     const paidAmt = existingCb && existingCb.status === 'PAID'
                         ? totalAmt
-                        : Number(Math.min(totalAmt, settledPays + bData.postClosingRefunds).toFixed(2));
+                        : Number(Math.min(totalAmt, bData.advancePayments + settledPays + bData.postClosingRefunds).toFixed(2));
                     const pendAmt = Number(Math.max(0, totalAmt - paidAmt).toFixed(2));
                     const st = (pendAmt <= 0.009 || isPastMonth || existingCb?.status === 'PAID') ? 'PAID' : 'OPEN';
                     const dueStr = `${mKey}-${String(cfg.dueDay).padStart(2, '0')}`;
@@ -7225,6 +7257,8 @@ function openBankModal() {
                         settlementPhase: st.settlementPhase || 'REGULAR',
                         closingDayUsed: Number(st.closingDayUsed || st.closing_day_used || targetCardCfg.closingDay || 2),
                         dueDayUsed: Number(st.dueDayUsed || st.due_day_used || targetCardCfg.dueDay || 7),
+                        billForecastDate: st.billForecastDate || st.bill_forecast_date || st.raw_data?.creditCardMetadata?.billForecastDate || undefined,
+                        isAdvancePayment: Boolean(st.isAdvancePayment || st.is_advance_payment || st.settlementPhase === 'ADVANCE_BEFORE_CLOSING'),
                         isSyntheticGapFill: Boolean(st.isSyntheticGapFill),
                         isAlreadyCycleAllocated: true
                     };

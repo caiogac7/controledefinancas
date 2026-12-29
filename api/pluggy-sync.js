@@ -1032,7 +1032,15 @@ function calculateHomologatedCardBills(allTransactions, officialBills = [], card
         // 1. Gasto Bruto de Compras + Parcelas do Ciclo (Grupo 1)
         const grossCardExpenses = round2(
             cycleTxs
-                .filter(t => t.tx_group === 'CARD_EXPENSE')
+                .filter(t => {
+                    if (t.tx_group !== 'CARD_EXPENSE') return false;
+                    const forecastMonth = String(t.billForecastDate || t.bill_forecast_date ||
+                        t.raw_data?.creditCardMetadata?.billForecastDate ||
+                        t.creditCardMetadata?.billForecastDate || '').slice(0, 7);
+                    // Forecast herdado de fatura antiga nao entra no bruto
+                    // do ciclo (JIM.COM 43.09 forecast 2026-07 em jan/2027).
+                    return !forecastMonth || forecastMonth >= shiftMonthKey(m, -1);
+                })
                 .reduce((acc, t) => acc + Number(t.amount || 0), 0)
         );
 
@@ -2354,7 +2362,11 @@ async function handler(req, res) {
                     bill_id: s.bill_id || null,
                     merchant_data: s.merchant_data || null,
                     payment_data: s.payment_data || null,
-                    pluggy_status: s.pluggy_status || 'POSTED'
+                    pluggy_status: s.pluggy_status || 'POSTED',
+                    bill_forecast_date: s.billForecastDate || s.bill_forecast_date ||
+                        s.raw_data?.creditCardMetadata?.billForecastDate || null,
+                    is_advance_payment: Boolean(s.isAdvancePayment || s.is_advance_payment ||
+                        s.settlementPhase === 'ADVANCE_BEFORE_CLOSING')
                 }));
 
                 // 1. DESDUPLICAÇÃO EM MEMÓRIA ANTES DO UPSERT (Evita erro 21000)
