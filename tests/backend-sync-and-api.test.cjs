@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const {
     getPreviousMonthKey,
@@ -14,7 +16,9 @@ const {
     isVaultTransactionDesc,
     allocateTransactionToCardCycle,
     fillInstallmentGaps,
-    doesBankPaymentBelongToCreditAccount
+    doesBankPaymentBelongToCreditAccount,
+    classifyPluggyTransaction,
+    calculateHomologatedCardBills
 } = require('../api/pluggy-sync.js');
 
 const configHandler = require('../api/config.js');
@@ -142,6 +146,45 @@ test('Classificadores de pagamento de fatura e cofrinho distinguem estornos e re
     assert.equal(isCardPaymentReceivedMirror('Cashback pagamento recebido'), false);
     assert.equal(isVaultTransactionDesc('Dinheiro reservado Cofrinho'), true);
     assert.equal(isVaultTransactionDesc('Compra Supermercado'), false);
+    // Adiantamento de fatura MP pago de outra conta vem sem a palavra fatura.
+    assert.equal(isCardBillPayment('Pix MERCADO PAGO INSTITUICAO DE PAGAMENTO LTDA'), true);
+    assert.equal(isCardBillPayment('Pagamento de boleto MERCADO PAGO INSTITUICAO DE PAGAMENTO LTDA'), true);
+    assert.equal(isCardBillPayment('Pix Fulano de Tal'), false);
+    assert.equal(classifyPluggyTransaction({
+        accountType: 'BANK', isCreditCardTx: false, type: 'expense',
+        desc: 'Pix MERCADO PAGO INSTITUICAO DE PAGAMENTO LTDA'
+    }).tx_group, 'BILL_PAYMENT');
+});
+
+test('adiantamentos de janeiro somam 1427 pela origem bancaria sem duplicar espelho', () => {
+    const bankPay = (day, amount, desc) => ({
+        accountType: 'BANK', isCreditCardTx: false, type: 'expense',
+        desc, amount, month: '2026-12', rawMonth: '2026-12', day,
+        purchase_date: `2026-12-${String(day).padStart(2, '0')}`
+    });
+    const mirror = (day, amount) => ({
+        accountType: 'CREDIT', isCreditCardTx: true, type: 'income',
+        desc: 'Pagamento recebido', amount, month: '2026-12', rawMonth: '2026-12', day,
+        purchase_date: `2026-12-${String(day).padStart(2, '0')}`
+    });
+    const txs = [
+        { accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', tx_group: 'CARD_EXPENSE',
+          desc: 'Compra janeiro', amount: 4011.06, month: '2027-01', rawMonth: '2027-01', day: 1,
+          cycleMonth: '2027-01', settlementPhase: 'IN_CYCLE' },
+        bankPay(17, 67, 'Pagamento de fatura Cartão de crédito'),
+        bankPay(17, 420, 'Pix MERCADO PAGO INSTITUICAO DE PAGAMENTO LTDA'),
+        bankPay(18, 500, 'Pagamento de fatura Cartão de crédito'),
+        bankPay(23, 240, 'Pagamento de fatura Cartão de crédito'),
+        bankPay(28, 200, 'Pix MERCADO PAGO INSTITUICAO DE PAGAMENTO LTDA'),
+        mirror(17, 420), mirror(19, 500), mirror(23, 240)
+    ].map(tx => tx.tx_group ? tx : { ...tx, tx_group: classifyPluggyTransaction(tx).tx_group,
+        paymentSource: classifyPluggyTransaction(tx).paymentSource });
+    const bills = calculateHomologatedCardBills(txs, [], { closingDay: 2, dueDay: 7 },
+        { month: '2026-12', day: 28 });
+    const jan = bills.get('2027-01');
+    assert.equal(jan.advancePaymentsBeforeClosing, 1427);
+    assert.equal(jan.paid_amount, 1427);
+    assert.equal(jan.pending_amount, 2584.06);
 });
 
 test('allocateTransactionToCardCycle desloca compra feita após o fechamento para o próximo mês', () => {
@@ -194,6 +237,81 @@ test('fillInstallmentGaps gera apenas parcelas futuras faltantes sem duplicar pa
     const insts = expanded.map(x => `${x.inst}@${x.cycleMonth || x.month}`);
     assert.equal(expanded.length, 3);
     assert.deepEqual(insts, ['1/3@2026-11', '2/3@2026-12', '3/3@2027-01']);
+});
+
+test('fillInstallmentGaps nunca gera sintética retroativa nem em lacuna interior', () => {
+    const base = {
+        accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', type: 'expense',
+        accountId: 'acc_mp', bankId: 'bank_pluggy_d7900258', cardNumber: '0845',
+        desc: 'MERCADOLIVRE*MERCADOLI (•••• 0845)', amount: 20,
+        purchase_date: '2026-11-15', rawPurchaseDate: '2026-11-15'
+    };
+    const cfg = { closingDay: 2, dueDay: 7 };
+
+    // Âncora futura de fevereiro gera só março; janeiro não é inventado.
+    const februaryAnchor = {
+        ...base, id: 'feb-real', inst: '2/3', month: '2027-02', cycleMonth: '2027-02',
+        creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, purchaseDate: '2026-11-15' }
+    };
+    const expanded = fillInstallmentGaps([februaryAnchor], cfg);
+    assert.deepEqual(expanded.map(x => `${x.inst}@${x.cycleMonth}`), ['2/3@2027-02', '3/3@2027-03']);
+    assert.equal(expanded.filter(x => x.isSyntheticGapFill).length, 1);
+
+    // Reexecutar sobre a saída é idempotente: sintética não vira âncora.
+    const signature = list => list.map(x => [x.id, x.inst, x.cycleMonth, x.amount, Boolean(x.isSyntheticGapFill)]);
+    assert.deepEqual(signature(fillInstallmentGaps(expanded, cfg)), signature(expanded));
+
+    // Lacuna interior 2/4 não é preenchida; só a previsão depois de 3/4.
+    const interior = fillInstallmentGaps([
+        { ...base, id: 'jan-real', inst: '1/4', month: '2027-01', cycleMonth: '2027-01',
+          creditCardMetadata: { installmentNumber: 1, totalInstallments: 4, purchaseDate: '2026-11-15' } },
+        { ...base, id: 'mar-real', inst: '3/4', month: '2027-03', cycleMonth: '2027-03',
+          creditCardMetadata: { installmentNumber: 3, totalInstallments: 4, purchaseDate: '2026-11-15' } }
+    ], cfg);
+    assert.deepEqual(interior.map(x => `${x.inst}@${x.cycleMonth}`),
+        ['1/4@2027-01', '3/4@2027-03', '4/4@2027-04']);
+});
+
+test('fillInstallmentGaps colapsa série partida por descrição truncada sem descartar real', () => {
+    const base = {
+        accountType: 'CREDIT', tx_group: 'CARD_EXPENSE', type: 'expense',
+        accountId: 'acc_mp', bankId: 'bank_pluggy_d7900258', cardNumber: '0845',
+        purchase_date: '2026-11-15', rawPurchaseDate: '2026-11-15'
+    };
+    const cfg = { closingDay: 2, dueDay: 7 };
+
+    for (const truncatedAmount of [19.99, 19.98]) {
+        const expanded = fillInstallmentGaps([
+            { ...base, id: 'feb-truncated', desc: 'MERCADOLIVRE*MERC (•••• 0845)',
+              amount: truncatedAmount, inst: '2/4', month: '2027-02', cycleMonth: '2027-02',
+              creditCardMetadata: { installmentNumber: 2, totalInstallments: 4, purchaseDate: '2026-11-15' } },
+            { ...base, id: 'mar-long', desc: 'MERCADOLIVRE*MERCADOLI (•••• 0845)',
+              amount: 20, inst: '3/4', month: '2027-03', cycleMonth: '2027-03',
+              creditCardMetadata: { installmentNumber: 3, totalInstallments: 4, purchaseDate: '2026-11-15' } }
+        ], cfg);
+        assert.deepEqual(expanded.filter(x => !x.isSyntheticGapFill).map(x => x.id),
+            ['feb-truncated', 'mar-long']);
+        assert.equal(expanded.some(x => x.isSyntheticGapFill && x.cycleMonth === '2027-03'), false);
+        assert.equal(expanded.filter(x => x.isSyntheticGapFill && x.cycleMonth === '2027-04').length, 1);
+    }
+
+    // Compras gêmeas idênticas continuam duas, inclusive na previsão.
+    const twin = {
+        ...base, desc: 'MERCADOLIVRE*MERCADOLI (•••• 0845)', amount: 20,
+        inst: '2/3', month: '2027-02', cycleMonth: '2027-02',
+        creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, purchaseDate: '2026-11-15' }
+    };
+    const twins = fillInstallmentGaps([{ ...twin, id: 'twin-a' }, { ...twin, id: 'twin-b' }], cfg);
+    assert.deepEqual(twins.filter(x => !x.isSyntheticGapFill).map(x => x.id), ['twin-a', 'twin-b']);
+    assert.equal(twins.filter(x => x.isSyntheticGapFill && x.cycleMonth === '2027-03').length, 2);
+});
+
+test('geradores backend e frontend só projetam depois da maior parcela real', () => {
+    for (const rel of ['api/pluggy-sync.js', 'js/app.js']) {
+        const source = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+        assert.ok(source.includes('for (let i = maxKnownReal + 1; i <= grp.tot; i++)'), rel);
+        assert.equal(source.includes('for (let i = 1; i <= grp.tot; i++)'), false, rel);
+    }
 });
 
 test('doesBankPaymentBelongToCreditAccount isola pagamento do Mercado Pago de cartão Itaú', () => {
