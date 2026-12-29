@@ -815,3 +815,20 @@ test('S4 limite por clique gera restante real e cache só grava com service key'
         global.fetch = origFetch;
     }
 });
+
+test('bruto de janeiro exclui parcela com forecast herdado de fatura antiga', () => {
+    const txs = [
+        { accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', tx_group: 'CARD_EXPENSE',
+          desc: 'Compra janeiro', amount: 4011.06, month: '2027-01', rawMonth: '2027-01', day: 1,
+          cycleMonth: '2027-01', settlementPhase: 'IN_CYCLE',
+          raw_data: { creditCardMetadata: { billForecastDate: '2027-01-02' } } },
+        { accountType: 'CREDIT', isCreditCardTx: true, type: 'expense', tx_group: 'CARD_EXPENSE',
+          desc: 'JIM.COM CAIO DE OLIVEIRA', amount: 43.09, month: '2027-01', rawMonth: '2027-01', day: 1,
+          cycleMonth: '2027-01', settlementPhase: 'IN_CYCLE',
+          raw_data: { creditCardMetadata: { billForecastDate: '2026-07-02', installmentNumber: 7, totalInstallments: 12 } } }
+    ];
+    const bills = calculateHomologatedCardBills(txs, [], { closingDay: 2, dueDay: 7 },
+        { month: '2026-12', day: 28 });
+    assert.equal(bills.get('2027-01').grossCardExpenses, 4011.06);
+    assert.equal(bills.get('2027-01').total_amount, 4011.06);
+});

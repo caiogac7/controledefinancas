@@ -28,7 +28,9 @@
     // extrato (jan/2027: oficial 2254.35, bruto 2821.35); vale o maior.
     // Ciclo fechado/pago: total oficial manda, nunca reabre.
     function resolveOpenCycleBillTotal({ officialTotal = 0, advanceTotal = 0, statementGrossTotal = 0, isCycleOpen = false, isPaid = false } = {}) {
-        const official = round2(Number(officialTotal || 0) + Number(advanceTotal || 0));
+        // total_amount e bruto da fatura; adiantamento entra em paid_amount,
+        // nunca somado ao total (jan/2027: 4011.06 total, 1427 pago).
+        const official = round2(Number(officialTotal || 0));
         if (!isCycleOpen || isPaid) return official;
         return Math.max(official, round2(statementGrossTotal));
     }
@@ -138,7 +140,7 @@
         const instMatch = String(t?.inst || t?.installment || '').match(/^(\d+)\s*\/\s*(\d+)$/);
         const cur = Number(t?.installment_number ?? t?.installmentNumber ?? meta.installmentNumber ?? (instMatch ? instMatch[1] : 0)) || 0;
         const tot = Number(t?.total_installments ?? t?.totalInstallments ?? meta.totalInstallments ?? (instMatch ? instMatch[2] : 0)) || 0;
-        const purchase = String(t?.purchase_date || t?.rawPurchaseDate || meta.purchaseDate || '').slice(0, 10);
+        const purchase = String(meta.purchaseDate || t?.purchase_date || t?.rawPurchaseDate || '').slice(0, 10);
         const desc = String(t?.desc || t?.description || t?.raw_description || '')
             .toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
             .replace(/\(••••\s*\d+\)/g, '').replace(/[^A-Z0-9]/g, '');
