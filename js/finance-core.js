@@ -178,12 +178,34 @@
         return Boolean(descMatch && a.cents === b.cents && a.cur && b.cur);
     }
 
+    // Série partida por descrição truncada pode gerar duas previsões da
+    // mesma parcela futura. Só colapsa com identidade forte e descrições
+    // diferentes por prefixo; compras gêmeas idênticas continuam duas.
+    function isSyntheticDuplicateOfSynthetic(aTx, bTx) {
+        if (!isSyntheticTx(aTx) || !isSyntheticTx(bTx)) return false;
+        const a = installmentIdentityParts(aTx);
+        const b = installmentIdentityParts(bTx);
+        const bankMatch = a.bank && b.bank && (a.bank === b.bank ||
+            a.bank.includes(b.bank.slice(-8)) || b.bank.includes(a.bank.slice(-8)));
+        const descTruncatedMatch = a.desc && b.desc && a.desc !== b.desc &&
+            (a.desc.startsWith(b.desc) || b.desc.startsWith(a.desc));
+        return Boolean(bankMatch && a.month && a.month === b.month &&
+            Math.abs(a.cents - b.cents) <= 2 &&
+            a.cur && a.cur === b.cur && a.tot && a.tot === b.tot &&
+            a.purchase && a.purchase === b.purchase && descTruncatedMatch);
+    }
+
     function dedupeSyntheticInstallments(list) {
         const items = Array.isArray(list) ? list : [];
         const reals = items.filter(t => t && !isSyntheticTx(t));
-        if (!reals.length) return items.slice();
-        return items.filter(t => !t || !isSyntheticTx(t) ||
-            !reals.some(real => isSyntheticDuplicateOfReal(t, real)));
+        const keptSynthetics = [];
+        return items.filter(t => {
+            if (!t || !isSyntheticTx(t)) return true;
+            if (reals.some(real => isSyntheticDuplicateOfReal(t, real))) return false;
+            if (keptSynthetics.some(kept => isSyntheticDuplicateOfSynthetic(t, kept))) return false;
+            keptSynthetics.push(t);
+            return true;
+        });
     }
 
     function isBalanceControlTx(t) {

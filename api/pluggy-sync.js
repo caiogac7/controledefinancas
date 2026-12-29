@@ -309,7 +309,12 @@ function isCardBillPayment(desc) {
            clean.includes('liquidacao de fatura') ||
            clean.includes('liquidacao fatura') ||
            (clean.includes('pagamento') && clean.includes('fatura')) ||
-           (clean.includes('pagamento') && clean.includes('credito'));
+           (clean.includes('pagamento') && clean.includes('credito')) ||
+           // Adiantamento de fatura do Mercado Pago pago de outra conta
+           // (ex.: Pix da InfinitePay) vem só com a instituição, sem a
+           // palavra fatura. Sem isto ele não abate a fatura aberta.
+           ((clean.startsWith('pix ') || clean.includes('pagamento de boleto')) &&
+            clean.includes('mercado pago instituicao de pagamento'));
 }
 
 function isCardPaymentReceivedMirror(desc) {
@@ -787,12 +792,12 @@ function allocateTransactionToCardCycle(tx, cardConfig = {}) {
 }
 
 /**
- * Preenchimento Inteligente de Lacunas de Parcelas (Sem multiplicação duplicada)
- * Respeita obrigatoriamente a data de corte (`closingDay`) do cartão antes de projetar lacunas.
+ * Projeção de parcelas futuras. Sintética só nasce depois da maior parcela
+ * real conhecida da série: nunca retroativa nem em lacuna interior.
  *
  * @param {Array<Object>} txList - Lista de transações da API
  * @param {Object} cardConfig - Configuração de ciclo do cartão ({ closingDay, dueDay })
- * @returns {Array<Object>} Transações originais + apenas as parcelas sintéticas faltantes
+ * @returns {Array<Object>} Transações reais + previsões futuras
  */
 function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) {
     if (!Array.isArray(txList)) return [];
@@ -802,7 +807,7 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
 
     txList.forEach(rawTx => {
         if (!rawTx) return;
-        if (rawTx.isSyntheticGapFill || String(rawTx.id || '').startsWith('syn_')) return;
+        if (FinanCore.isSyntheticTx(rawTx)) return;
 
         const t = rawTx.cycleMonth ? rawTx : allocateTransactionToCardCycle(rawTx, cardConfig);
         const effectiveTx = (t.accountType === 'CREDIT' && (t.tx_group === 'CARD_EXPENSE' || t.type === 'expense'))
@@ -870,56 +875,55 @@ function fillInstallmentGaps(txList, cardConfig = { closingDay: 2, dueDay: 7 }) 
 
     installmentGroups.forEach(grp => {
         const sortedKnownCurs = Array.from(grp.known.keys()).sort((a, b) => a - b);
-        const sampleCur = sortedKnownCurs[0];
-        const sampleTx = grp.known.get(sampleCur);
+        const maxKnownReal = sortedKnownCurs[sortedKnownCurs.length - 1];
+        const sampleTx = grp.known.get(maxKnownReal);
         const sampleMonth = sampleTx.cycleMonth || sampleTx.month || (sampleTx.creditCardMetadata?.billForecastDate ? String(sampleTx.creditCardMetadata.billForecastDate).slice(0, 7) : '2026-11');
+        grp.sampleAmount = Number(Number(sampleTx.amount || grp.sampleAmount || 0).toFixed(2));
 
-        for (let i = 1; i <= grp.tot; i++) {
-            if (grp.known.has(i)) {
-                result.push(grp.known.get(i));
-            } else {
-                const targetMonth = shiftMonthKey(sampleMonth, i - sampleCur);
-                const syntheticId = `syn_${grp.groupKey}_p${i}`;
-                const syntheticMeta = sampleTx.creditCardMetadata
-                    ? { ...sampleTx.creditCardMetadata, installmentNumber: i, totalInstallments: grp.tot, billForecastDate: `${targetMonth}-01`, billPostDate: null, billId: null }
-                    : undefined;
-                // N3: sintética é previsão em memória. Não herda raw_data/
-                // merchant/payment (CNPJ da âncora contaminava categoria) e
-                // carrega is_synthetic_gap_fill/cycle_month se um dia persistir.
-                const { raw_data, merchant_data, payment_data, ...sampleClean } = sampleTx;
-                result.push({
-                    ...sampleClean,
-                    ...(syntheticMeta ? { creditCardMetadata: syntheticMeta } : {}),
-                    id: syntheticId,
-                    fitid: `pluggy_${syntheticId}`,
-                    rawMonth: targetMonth,
-                    rawDay: 1,
-                    month: targetMonth,
-                    cycleMonth: targetMonth,
-                    cycle_month: targetMonth,
-                    day: 1,
-                    inst: `${i}/${grp.tot}`,
-                    installment_number: i,
-                    total_installments: grp.tot,
-                    bill_id: null,
-                    billId: null,
-                    amount: grp.sampleAmount,
-                    desc: grp.desc,
-                    pluggyCategory: grp.cat,
-                    raw_data: null,
-                    merchant_data: null,
-                    payment_data: null,
-                    isSyntheticGapFill: true,
-                    is_synthetic_gap_fill: true,
-                    isAlreadyCycleAllocated: true,
-                    closingDayUsed: Number(cardConfig?.closingDay || sampleTx.closingDayUsed || 2),
-                    dueDayUsed: Number(cardConfig?.dueDay || sampleTx.dueDayUsed || 7)
-                });
-            }
+        sortedKnownCurs.forEach(cur => result.push(grp.known.get(cur)));
+
+        for (let i = maxKnownReal + 1; i <= grp.tot; i++) {
+            const targetMonth = shiftMonthKey(sampleMonth, i - maxKnownReal);
+            const syntheticId = `syn_${grp.groupKey}_p${i}`;
+            const syntheticMeta = sampleTx.creditCardMetadata
+                ? { ...sampleTx.creditCardMetadata, installmentNumber: i, totalInstallments: grp.tot, billForecastDate: `${targetMonth}-01`, billPostDate: null, billId: null }
+                : undefined;
+            // N3: sintética é previsão em memória, sem raw_data/merchant/payment.
+            const { raw_data, merchant_data, payment_data, ...sampleClean } = sampleTx;
+            result.push({
+                ...sampleClean,
+                ...(syntheticMeta ? { creditCardMetadata: syntheticMeta } : {}),
+                id: syntheticId,
+                fitid: `pluggy_${syntheticId}`,
+                rawMonth: targetMonth,
+                rawDay: 1,
+                month: targetMonth,
+                cycleMonth: targetMonth,
+                cycle_month: targetMonth,
+                day: 1,
+                inst: `${i}/${grp.tot}`,
+                installment_number: i,
+                total_installments: grp.tot,
+                bill_id: null,
+                billId: null,
+                amount: grp.sampleAmount,
+                desc: grp.desc,
+                pluggyCategory: grp.cat,
+                raw_data: null,
+                merchant_data: null,
+                payment_data: null,
+                isSyntheticGapFill: true,
+                is_synthetic_gap_fill: true,
+                isAlreadyCycleAllocated: true,
+                closingDayUsed: Number(cardConfig?.closingDay || sampleTx.closingDayUsed || 2),
+                dueDayUsed: Number(cardConfig?.dueDay || sampleTx.dueDayUsed || 7)
+            });
         }
     });
 
-    return result;
+    // Série partida por descrição truncada: previsão que já existe como
+    // parcela real em outro grupo não entra; real nunca é descartada.
+    return FinanCore.dedupeSyntheticInstallments(result);
 }
 
 // Retrocompatibilidade

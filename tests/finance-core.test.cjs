@@ -893,3 +893,47 @@ test('Sintética com 2 centavos de diferença só sai com identidade forte compl
         FinanCore.dedupeSyntheticInstallments([real, threeCents, noPurchase, otherPurchase]).map(t => t.id),
         [2, 'syn_ml_3c', 'syn_ml_sem_compra', 'syn_ml_outra_compra']);
 });
+
+test('Sintética só futura não reabre dezembro pago nem infla janeiro e fevereiro', () => {
+    const cfg = { closingDay: 2, dueDay: 7 };
+    const cardBase = {
+        accountType: 'CREDIT', isCreditCardTx: true, tx_group: 'CARD_EXPENSE',
+        type: 'expense', accountId: 'acc_mp', bankId: 'bank_pluggy_d7900258',
+        cardNumber: '6240'
+    };
+    const expanded = pluggySync.fillInstallmentGaps([
+        { ...cardBase, id: 'dec-spot', desc: 'Compras dezembro', amount: 3062.01,
+          rawDate: '2026-11-20', purchase_date: '2026-11-20',
+          month: '2026-12', cycleMonth: '2026-12' },
+        { id: 'pay-dec', accountType: 'BANK', isCreditCardTx: false, type: 'expense',
+          desc: 'Pagamento de fatura Cartão de crédito', amount: 3062.01,
+          rawDate: '2026-12-03', purchase_date: '2026-12-03' },
+        { ...cardBase, id: 'jan-real', desc: 'CABIDE ROSA MODA FEMIN (•••• 6240)',
+          amount: 100, inst: '1/3', month: '2027-01', cycleMonth: '2027-01',
+          purchase_date: '2026-12-09', rawPurchaseDate: '2026-12-09',
+          creditCardMetadata: { installmentNumber: 1, totalInstallments: 3, purchaseDate: '2026-12-09' } },
+        { ...cardBase, id: 'feb-real', desc: 'CABIDE ROSA MODA (•••• 6240)',
+          amount: 100, inst: '2/3', month: '2027-02', cycleMonth: '2027-02',
+          purchase_date: '2026-12-09', rawPurchaseDate: '2026-12-09',
+          creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, purchaseDate: '2026-12-09' } }
+    ], cfg);
+
+    const grossByMonth = {};
+    expanded.filter(t => t.tx_group === 'CARD_EXPENSE').forEach(t => {
+        grossByMonth[t.cycleMonth] = Number(((grossByMonth[t.cycleMonth] || 0) + t.amount).toFixed(2));
+    });
+    assert.deepEqual(grossByMonth, {
+        '2026-12': 3062.01, '2027-01': 100, '2027-02': 100, '2027-03': 100
+    });
+
+    const bills = pluggySync.calculateHomologatedCardBills(expanded, [
+        { month: '2026-12', totalAmount: 3062.01, dueDate: '2026-12-07', billClosingDate: '2026-12-02' },
+        { month: '2027-01', totalAmount: 100, dueDate: '2027-01-07', billClosingDate: '2027-01-02' },
+        { month: '2027-02', totalAmount: 100, dueDate: '2027-02-07', billClosingDate: '2027-02-02' }
+    ], cfg, { month: '2026-12', day: 24 });
+    assert.equal(bills.get('2026-12').total_amount, 3062.01);
+    assert.equal(bills.get('2026-12').pending_amount, 0);
+    assert.equal(bills.get('2026-12').status, 'PAID');
+    assert.equal(bills.get('2027-01').total_amount, 100);
+    assert.equal(bills.get('2027-02').total_amount, 100);
+});

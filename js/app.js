@@ -1477,13 +1477,13 @@
         window.allocateTransactionToCardCycle = allocateTransactionToCardCycle;
 
         /**
-         * Preenchimento Inteligente de Lacunas de Parcelas Respeitando a Data de Virada (Regra 4, 5 e 6)
-         * Agrupa as transações parceladas por compra única, determina o ciclo exato de cada parcela
-         * segundo o closingDay do cartão e gera APENAS as parcelas que faltam na sequência (1..N).
+         * Projeção de parcelas futuras respeitando a data de virada.
+         * Sintética só nasce depois da maior parcela real conhecida da série:
+         * nunca retroativa nem em lacuna interior.
          *
          * @param {Array<Object>} txList - Lista de transações da API
          * @param {Object|null} cardConfigOverride - Configuração opcional de ciclo (closingDay, dueDay)
-         * @returns {Array<Object>} Transações originais alocadas ao ciclo + apenas as parcelas sintéticas faltantes
+         * @returns {Array<Object>} Transações reais alocadas ao ciclo + previsões futuras
          */
         function fillInstallmentGaps(txList, cardConfigOverride = null) {
             if (!Array.isArray(txList)) return [];
@@ -1493,6 +1493,12 @@
 
             txList.forEach(rawTx => {
                 if (!rawTx) return;
+                const isSyntheticInput = typeof window.FinanCore?.isSyntheticTx === 'function'
+                    ? window.FinanCore.isSyntheticTx(rawTx)
+                    : Boolean(rawTx.isSyntheticGapFill || rawTx.is_synthetic_gap_fill ||
+                        String(rawTx.id || '').startsWith('syn_') ||
+                        String(rawTx.fitid || '').startsWith('pluggy_syn_'));
+                if (isSyntheticInput) return;
                 const cfg = cardConfigOverride || getCardCycleConfig(rawTx);
                 const alloc = allocateTransactionToCardCycle(rawTx, cfg);
                 const t = {
@@ -1600,56 +1606,57 @@
             const result = [...nonInstallmentTxs];
 
             installmentGroups.forEach(grp => {
-                // Usa sempre a MENOR parcela real conhecida como âncora determinística do ciclo
-                const realKeys = Array.from(grp.known.keys()).filter(k => !grp.known.get(k)?.isSyntheticGapFill).sort((a, b) => a - b);
-                const allKeys = Array.from(grp.known.keys()).sort((a, b) => a - b);
-                const anchorCur = realKeys.length > 0 ? realKeys[0] : allKeys[0];
-                const anchorTx = grp.known.get(anchorCur);
+                const realKeys = Array.from(grp.known.keys()).sort((a, b) => a - b);
+                const maxKnownReal = realKeys[realKeys.length - 1];
+                const anchorTx = grp.known.get(maxKnownReal);
                 const anchorCycleMonth = anchorTx.cycleMonth || anchorTx.month || (MONTHS[currentMonthIndex]?.key || '2026-11');
+                grp.sampleAmount = Number(Number(anchorTx.amount || grp.sampleAmount || 0).toFixed(2));
 
-                for (let i = 1; i <= grp.tot; i++) {
-                    const existingTx = grp.known.get(i);
-                    if (existingTx && !existingTx.isSyntheticGapFill) {
-                        result.push(existingTx);
-                    } else {
-                        const delta = i - anchorCur;
-                        const targetCycleMonth = addMonthsToKey(anchorCycleMonth, delta);
-                        const syntheticId = `syn_${grp.groupKey}_p${i}`;
-                        const syntheticDay = Math.max(1, Math.min(28, Number(grp.closingDay) || 2));
+                realKeys.forEach(cur => result.push(grp.known.get(cur)));
 
-                        const { raw_data: _synRaw, merchant_data: _synMerch, payment_data: _synPay, ...anchorClean } = anchorTx;
-                        result.push({
-                            ...anchorClean,
-                            id: syntheticId,
-                            fitid: `pluggy_${syntheticId}`,
-                            rawMonth: targetCycleMonth,
-                            rawDay: syntheticDay,
-                            month: targetCycleMonth,
-                            cycleMonth: targetCycleMonth,
-                            cycle_month: targetCycleMonth,
-                            day: syntheticDay,
-                            inst: `${i}/${grp.tot}`,
-                            installment_number: i,
-                            total_installments: grp.tot,
-                            bill_id: null,
-                            billId: null,
-                            raw_data: null,
-                            merchant_data: null,
-                            payment_data: null,
-                            amount: grp.sampleAmount,
-                            desc: grp.desc,
-                            settlementPhase: 'SYNTHETIC_INSTALLMENT',
-                            isSyntheticGapFill: true,
-                            is_synthetic_gap_fill: true,
-                            isAlreadyCycleAllocated: true,
-                            closingDayUsed: grp.closingDay,
-                            dueDayUsed: grp.dueDay
-                        });
-                    }
+                for (let i = maxKnownReal + 1; i <= grp.tot; i++) {
+                    const targetCycleMonth = addMonthsToKey(anchorCycleMonth, i - maxKnownReal);
+                    const syntheticId = `syn_${grp.groupKey}_p${i}`;
+                    const syntheticDay = Math.max(1, Math.min(28, Number(grp.closingDay) || 2));
+                    const syntheticMeta = anchorTx.creditCardMetadata
+                        ? { ...anchorTx.creditCardMetadata, installmentNumber: i, totalInstallments: grp.tot, billForecastDate: `${targetCycleMonth}-01`, billPostDate: null, billId: null }
+                        : undefined;
+
+                    const { raw_data: _synRaw, merchant_data: _synMerch, payment_data: _synPay, ...anchorClean } = anchorTx;
+                    result.push({
+                        ...anchorClean,
+                        ...(syntheticMeta ? { creditCardMetadata: syntheticMeta } : {}),
+                        id: syntheticId,
+                        fitid: `pluggy_${syntheticId}`,
+                        rawMonth: targetCycleMonth,
+                        rawDay: syntheticDay,
+                        month: targetCycleMonth,
+                        cycleMonth: targetCycleMonth,
+                        cycle_month: targetCycleMonth,
+                        day: syntheticDay,
+                        inst: `${i}/${grp.tot}`,
+                        installment_number: i,
+                        total_installments: grp.tot,
+                        bill_id: null,
+                        billId: null,
+                        raw_data: null,
+                        merchant_data: null,
+                        payment_data: null,
+                        amount: grp.sampleAmount,
+                        desc: grp.desc,
+                        settlementPhase: 'SYNTHETIC_INSTALLMENT',
+                        isSyntheticGapFill: true,
+                        is_synthetic_gap_fill: true,
+                        isAlreadyCycleAllocated: true,
+                        closingDayUsed: grp.closingDay,
+                        dueDayUsed: grp.dueDay
+                    });
                 }
             });
 
-            return result;
+            return typeof window.FinanCore?.dedupeSyntheticInstallments === 'function'
+                ? window.FinanCore.dedupeSyntheticInstallments(result)
+                : result;
         }
 
         function processInstallments(transaction) {
@@ -5444,7 +5451,12 @@ function openBankModal() {
                    clean.includes('liquidacao de fatura') ||
                    clean.includes('liquidacao fatura') ||
                    (clean.includes('pagamento') && clean.includes('fatura')) ||
-                   (clean.includes('pagamento') && clean.includes('credito'));
+                   (clean.includes('pagamento') && clean.includes('credito')) ||
+                   // Adiantamento de fatura do Mercado Pago pago de outra conta
+                   // (ex.: Pix da InfinitePay) vem só com a instituição, sem a
+                   // palavra fatura. Sem isto ele não abate a fatura aberta.
+                   ((clean.startsWith('pix ') || clean.includes('pagamento de boleto')) &&
+                    clean.includes('mercado pago instituicao de pagamento'));
         }
 
         function isCardPaymentReceivedMirror(desc) {
